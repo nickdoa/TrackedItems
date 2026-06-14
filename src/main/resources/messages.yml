@@ -1,0 +1,34 @@
+# ============================================================================
+#  TrackedItems  -  messages
+#
+#  Player-facing chat messages. Supports & colour codes. The {prefix}
+#  placeholder is available in every message and resolves to the value below.
+# ============================================================================
+
+# Prefix prepended where {prefix} is used.
+prefix: "&6&l[Tracked Items] &r"
+
+# Permission / usage errors
+no-permission: "{prefix}&cYou don't have permission to do that."
+players-only: "{prefix}&cOnly players can use this command."
+empty-hand: "{prefix}&cYou must be holding an item to do that."
+unknown-command: "{prefix}&cUnknown sub-command. Try &e/ti about&c."
+
+# /ti mark
+marked: "{prefix}&aThat item is now a tracked template. The next non-admin to obtain it will receive a tracked number."
+already-marked: "{prefix}&eThat item is already a tracked template."
+already-tracked: "{prefix}&eThat item is already a tracked item (#{id}); it cannot be re-marked."
+
+# /ti unmark
+unmarked: "{prefix}&aRemoved all tracked data from the item in your hand."
+not-tracked: "{prefix}&eThat item has no tracked template or tracked data to remove."
+
+# /ti reload
+reloaded: "{prefix}&aConfiguration and messages reloaded."
+
+# GUI navigation (only used when gui.hide-arrows-when-unavailable is false)
+no-next-page: "{prefix}&cThere is no next page."
+no-previous-page: "{prefix}&cThere is no previous page."
+
+# Shown if a player without trackeditems.use somehow runs the open command.
+gui-opened: "{prefix}&7Opening the tracked items catalog..."

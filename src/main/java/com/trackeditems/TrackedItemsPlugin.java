@@ -1,0 +1,92 @@
+package com.trackeditems;
+
+import com.trackeditems.command.TrackedItemsCommand;
+import com.trackeditems.config.PluginConfig;
+import com.trackeditems.data.DataManager;
+import com.trackeditems.gui.GuiListener;
+import com.trackeditems.gui.GuiManager;
+import com.trackeditems.tracking.TrackingListener;
+import com.trackeditems.tracking.TrackingManager;
+import com.trackeditems.util.ItemKeys;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.plugin.java.JavaPlugin;
+
+/**
+ * Main class for the TrackedItems plugin. Owns all managers and wires up the
+ * command, listeners and the periodic scan task.
+ */
+public final class TrackedItemsPlugin extends JavaPlugin {
+
+    private PluginConfig pluginConfig;
+    private DataManager dataManager;
+    private ItemKeys itemKeys;
+    private GuiManager guiManager;
+    private TrackingManager trackingManager;
+
+    @Override
+    public void onEnable() {
+        // Config + messages (also saves defaults from resources).
+        this.pluginConfig = new PluginConfig(this);
+        this.pluginConfig.reload();
+
+        // Hidden-tag keys and persistent data.
+        this.itemKeys = new ItemKeys(this);
+        this.dataManager = new DataManager(this);
+        this.dataManager.load();
+
+        // Managers.
+        this.guiManager = new GuiManager(pluginConfig, dataManager, itemKeys);
+        this.trackingManager = new TrackingManager(this, pluginConfig, dataManager, itemKeys);
+
+        // Command.
+        TrackedItemsCommand command =
+                new TrackedItemsCommand(this, pluginConfig, dataManager, guiManager, trackingManager, itemKeys);
+        PluginCommand pluginCommand = getCommand("trackeditems");
+        if (pluginCommand != null) {
+            pluginCommand.setExecutor(command);
+            pluginCommand.setTabCompleter(command);
+        } else {
+            getLogger().severe("Command 'trackeditems' is missing from plugin.yml!");
+        }
+
+        // Listeners.
+        getServer().getPluginManager().registerEvents(new GuiListener(pluginConfig, guiManager), this);
+        getServer().getPluginManager().registerEvents(new TrackingListener(trackingManager, itemKeys), this);
+
+        // Periodic safety-net scan.
+        trackingManager.startScanTask();
+
+        getLogger().info("TrackedItems v" + getPluginMeta().getVersion() + " enabled.");
+    }
+
+    @Override
+    public void onDisable() {
+        if (trackingManager != null) {
+            trackingManager.stopScanTask();
+        }
+        if (dataManager != null) {
+            dataManager.save();
+        }
+        getLogger().info("TrackedItems disabled; data saved.");
+    }
+
+    public PluginConfig getPluginConfig() {
+        return pluginConfig;
+    }
+
+    public DataManager getDataManager() {
+        return dataManager;
+    }
+
+    public ItemKeys getItemKeys() {
+        return itemKeys;
+    }
+
+    public GuiManager getGuiManager() {
+        return guiManager;
+    }
+
+    public TrackingManager getTrackingManager() {
+        return trackingManager;
+    }
+}

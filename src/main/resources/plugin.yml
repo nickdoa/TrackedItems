@@ -1,0 +1,26 @@
+name: TrackedItems
+version: 1.0.0
+main: com.trackeditems.TrackedItemsPlugin
+api-version: '1.21'
+authors: [YourNameHere]
+description: A tracked item catalog system. Mark items as templates; once a player obtains one it is assigned a unique tracked number and listed in the catalog GUI.
+website: https://example.com
+
+commands:
+  trackeditems:
+    description: Open the tracked items catalog, or run an admin sub-command.
+    aliases: [ti]
+    usage: |
+      /ti                 - Open the tracked items catalog
+      /ti mark            - Mark the held item as a tracked template (admin)
+      /ti unmark          - Remove all tracked data from the held item (admin)
+      /ti reload          - Reload config files (admin)
+      /ti about           - Show plugin info and command help
+
+permissions:
+  trackeditems.use:
+    description: Allows opening the tracked items catalog GUI.
+    default: true
+  trackeditems.admin:
+    description: Allows using the admin tracked item commands (mark, unmark, reload).
+    default: op

@@ -1,0 +1,30 @@
+plugins {
+    id "java"
+}
+
+group = "com.trackeditems"
+version = "1.0.0"
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
+    options.release = 21
+}
+
+dependencies {
+    compileOnly "io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT"
+}
+
+tasks.jar {
+    archiveFileName = "TrackedItems-${version}.jar"
+}
+
+// Make sure plugin.yml/config files are always picked up fresh.
+tasks.named("processResources") {
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+}

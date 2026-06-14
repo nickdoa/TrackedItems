@@ -1,0 +1,111 @@
+# ============================================================================
+#  TrackedItems  -  configuration
+#
+#  Colour codes:  use the legacy ampersand format, e.g. &6 (gold), &l (bold).
+#  Anything described as a "format" supports the placeholders documented next
+#  to it. Restart the server or run /ti reload after editing this file.
+# ============================================================================
+
+settings:
+  # How often (in SECONDS) the plugin scans online players' inventories to:
+  #   * assign tracked numbers to newly obtained template items, and
+  #   * detect tracked items that changed owners.
+  # Events (pickup, clicks, drags, join) already cover most cases instantly;
+  # this periodic scan is just a safety net. Keep it reasonable so it is cheap.
+  scan-interval: 30
+
+  # If true, when a player WITH the trackeditems.admin permission obtains a
+  # marked template item it is ignored: no tracked number is assigned and no
+  # ownership is recorded for them. This keeps admins from accidentally
+  # "unlocking" templates while setting them up. (Default: true)
+  ignore-admins: true
+
+# ----------------------------------------------------------------------------
+#  GUI
+# ----------------------------------------------------------------------------
+gui:
+  # Title of the chest GUI.
+  title: "&8Tracked Items"
+
+  # Number of rows in the chest GUI (1-6). The LAST row is reserved for the
+  # navigation / info items; every other row shows tracked items.
+  rows: 6
+
+  # When there is no next/previous page:
+  #   true  -> the arrow is hidden (replaced by a filler pane).
+  #   false -> the arrow stays, and clicking it sends the no-next/no-previous
+  #            page message from messages.yml.
+  hide-arrows-when-unavailable: false
+
+  # Filler panes (the empty navigation-row background).
+  filler:
+    material: BLACK_STAINED_GLASS_PANE
+    # A single space = no visible name.
+    name: " "
+
+  # The info "book" in the middle of the last row.
+  info-item:
+    material: BOOK
+    # Slot index, or -1 for "auto" (middle of the last row).
+    slot: -1
+    name: "&b&lTracked &d&lItems"
+    lore:
+      - "&7A catalog of &bcoveted &7and &depic &7items."
+      - "&7Track the owner of these items"
+      - "&7and take it for yourself!"
+
+  # The "next page" arrow (auto slot = info slot + 1, i.e. to the right).
+  next-page:
+    material: ARROW
+    slot: -1
+    name: "&e&l-> Next Page"
+    lore:
+      - "&7View the next page of tracked items."
+
+  # The "previous page" arrow (auto slot = info slot - 1, i.e. to the left).
+  previous-page:
+    material: ARROW
+    slot: -1
+    name: "&e&l<-Previous Page"
+    lore:
+      - "&7View the previous page of tracked items."
+
+# ----------------------------------------------------------------------------
+#  Tracked item GUI lore
+#
+#  These lines are appended to each tracked item's lore INSIDE THE GUI ONLY.
+#  They are never added to the real item in a player's inventory.
+#
+#  Placeholders:
+#    {id}             - the tracked item number
+#    {original_owner} - name of the player who first unlocked it
+#    {original_time}  - time since it was first unlocked  (e.g. 3d ago)
+#    {current_owner}  - the current owner, already coloured, or the none-text
+#    {current_time}   - time since the current owner obtained it
+#
+#  When there is no current owner, {current_owner} becomes none-text and the
+#  {current_time} line is omitted automatically.
+# ----------------------------------------------------------------------------
+tracked-item-lore:
+  none-text: "&7None"
+  lines:
+    - ""
+    - "&m●                                                         ●"
+    - "&7&lTracked Item #{id}"
+    - "&6Original Owner: &a{original_owner}"
+    - "&7  {original_time}"
+    - "&6Current Owner: {current_owner}"
+    - "&7  {current_time}"
+    - "&m●                                                         ●"
+    - ""
+
+# ----------------------------------------------------------------------------
+#  Broadcasts
+# ----------------------------------------------------------------------------
+broadcasts:
+  # Sent (with a blank line above and below) when a player dies and a tracked
+  # item ACTUALLY drops. If keepInventory / soulbound / another plugin keeps
+  # the item, nothing is broadcast.
+  #   {player} - the player's name
+  #   {item}   - the tracked item name (incl. the #number), hoverable in chat
+  death-drop: "&6&l[Tracked Items] &e{player} &7has died and dropped {item}"
