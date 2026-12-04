@@ -19,10 +19,11 @@ import org.jetbrains.annotations.Nullable;
  *   <li>{@code id} (int) - the unique tracked item number, once assigned.</li>
  * </ul>
  */
-public final class ItemKeys {
-
-    private final org.bukkit.NamespacedKey templateKey;
-    private final org.bukkit.NamespacedKey idKey;
+public class ItemKeys {
+    public static final int NONE = -1;
+    public static final int TEMPLATE = 0;
+    protected final org.bukkit.NamespacedKey templateKey;
+    protected final org.bukkit.NamespacedKey idKey;
 
     public ItemKeys(Plugin plugin) {
         this.templateKey = new org.bukkit.NamespacedKey(plugin, "template");
@@ -33,39 +34,45 @@ public final class ItemKeys {
         return item == null || item.getType() == Material.AIR || item.getAmount() <= 0;
     }
 
-    /** True if the item carries the tracked-template tag. */
-    public boolean isTemplate(@Nullable ItemStack item) {
-        if (isEmpty(item)) {
-            return false;
+    /** Read once per inventory slot. Real IDs are always positive. */
+    public int inspect(@Nullable ItemStack item) {
+        return isEmpty(item) ? NONE : readTags(item);
+    }
+
+    protected int readTags(ItemStack item) {
+        if (!item.hasItemMeta()) {
+            return NONE;
         }
-        return item.getPersistentDataContainer().has(templateKey, PersistentDataType.BYTE);
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return NONE;
+        }
+        PersistentDataContainer tags = meta.getPersistentDataContainer();
+        if (tags.has(idKey, PersistentDataType.INTEGER)) {
+            return tags.getOrDefault(idKey, PersistentDataType.INTEGER, NONE);
+        }
+        return tags.has(templateKey, PersistentDataType.BYTE) ? TEMPLATE : NONE;
+    }
+
+    public boolean isTemplate(@Nullable ItemStack item) {
+        return inspect(item) == TEMPLATE;
     }
 
     /** True if the item has already been assigned a tracked id. */
     public boolean hasId(@Nullable ItemStack item) {
-        if (isEmpty(item)) {
-            return false;
-        }
-        return item.getPersistentDataContainer().has(idKey, PersistentDataType.INTEGER);
+        return inspect(item) > 0;
     }
 
     /** Returns the assigned tracked id, or {@code null} if none. */
     @Nullable
     public Integer getId(@Nullable ItemStack item) {
-        if (isEmpty(item)) {
-            return null;
-        }
-        var tags = item.getPersistentDataContainer();
-        return tags.has(idKey, PersistentDataType.INTEGER) ? tags.get(idKey, PersistentDataType.INTEGER) : null;
+        int id = inspect(item);
+        return id > 0 ? id : null;
     }
 
     /** True if the item is either a template or already tracked. */
     public boolean isManaged(@Nullable ItemStack item) {
-        if (isEmpty(item)) {
-            return false;
-        }
-        var tags = item.getPersistentDataContainer();
-        return tags.has(templateKey, PersistentDataType.BYTE) || tags.has(idKey, PersistentDataType.INTEGER);
+        return inspect(item) >= TEMPLATE;
     }
 
     /** Writes the template tag onto the given meta. */

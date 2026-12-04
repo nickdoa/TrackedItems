@@ -16,8 +16,17 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
 }
 
+// Keep Paper types out of shared classes. A normal Spigot server must be
+// able to load every listener and command in main without the Paper API.
+sourceSets {
+    paper {
+        compileClasspath += sourceSets.main.output
+    }
+}
+
 dependencies {
     compileOnly "io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT"
+    paperCompileOnly "io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT"
     testImplementation "io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT"
     testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
     testImplementation "org.mockito:mockito-core:5.14.2"
@@ -29,6 +38,7 @@ test {
 }
 
 tasks.jar {
+    from sourceSets.paper.output
     archiveFileName = "TrackedItems-${version}.jar"
 }
 

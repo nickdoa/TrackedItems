@@ -5,6 +5,8 @@ import com.trackeditems.config.PluginConfig;
 import com.trackeditems.data.DataManager;
 import com.trackeditems.gui.GuiListener;
 import com.trackeditems.gui.GuiManager;
+import com.trackeditems.platform.ServerPlatform;
+import com.trackeditems.platform.ServerTasks;
 import com.trackeditems.tracking.TrackingListener;
 import com.trackeditems.tracking.TrackingManager;
 import com.trackeditems.util.ItemKeys;
@@ -17,6 +19,8 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public final class TrackedItemsPlugin extends JavaPlugin {
 
+    private ServerPlatform platform;
+    private ServerTasks tasks;
     private PluginConfig pluginConfig;
     private DataManager dataManager;
     private ItemKeys itemKeys;
@@ -25,6 +29,8 @@ public final class TrackedItemsPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
+        this.platform = ServerPlatform.detect();
+        this.tasks = platform.tasks(this);
         // Config + messages (also saves defaults from resources).
         this.pluginConfig = new PluginConfig(this);
         if (!pluginConfig.reload()) {
@@ -32,7 +38,7 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         }
 
         // Hidden-tag keys and persistent data.
-        this.itemKeys = new ItemKeys(this);
+        this.itemKeys = platform.itemKeys(this);
         this.dataManager = new DataManager(this);
         this.dataManager.load();
 
@@ -54,6 +60,7 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         // Listeners.
         getServer().getPluginManager().registerEvents(new GuiListener(pluginConfig, guiManager), this);
         getServer().getPluginManager().registerEvents(new TrackingListener(trackingManager, itemKeys), this);
+        platform.registerEvents(this);
 
         // Periodic safety-net scan.
         trackingManager.startScanTask();
@@ -61,7 +68,8 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         // Live "time since" updates for open menus.
         guiManager.startRefreshTask();
 
-        getLogger().info("TrackedItems v" + getPluginMeta().getVersion() + " enabled.");
+        getLogger().info("TrackedItems v" + getDescription().getVersion() + " enabled on "
+                + getServer().getName() + " using " + tasks.getClass().getSimpleName() + ".");
     }
 
     @Override
@@ -69,18 +77,29 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         if (trackingManager != null) {
             trackingManager.stopScanTask();
         }
-        if (guiManager != null) {
-            guiManager.stopRefreshTask();
-            guiManager.closeOpenMenus();
-        }
-        if (dataManager != null) {
-            dataManager.save();
+        try {
+            if (guiManager != null) {
+                guiManager.stopRefreshTask();
+                guiManager.closeOpenMenus();
+            }
+        } finally {
+            if (dataManager != null) {
+                dataManager.save();
+            }
         }
         getLogger().info("TrackedItems disabled.");
     }
 
     public PluginConfig getPluginConfig() {
         return pluginConfig;
+    }
+
+    public ServerTasks getTasks() {
+        return tasks;
+    }
+
+    public ServerPlatform getPlatform() {
+        return platform;
     }
 
     public DataManager getDataManager() {
