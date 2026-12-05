@@ -13,6 +13,15 @@ import org.bukkit.plugin.Plugin;
 import java.util.List;
 
 public final class PaperPlatform extends ServerPlatform {
+    static boolean hasItemMethod(String method) {
+        try {
+            ItemStack.class.getMethod(method);
+            return true;
+        } catch (NoSuchMethodException missing) {
+            return false;
+        }
+    }
+
     @Override
     public ServerTasks tasks(Plugin plugin) {
         return hasClass("io.papermc.paper.threadedregions.RegionizedServer")
@@ -21,6 +30,9 @@ public final class PaperPlatform extends ServerPlatform {
 
     @Override
     public ItemKeys itemKeys(Plugin plugin) {
+        if (!hasItemMethod("getPersistentDataContainer")) {
+            return super.itemKeys(plugin);
+        }
         return new ItemKeys(plugin) {
             @Override
             protected int readTags(ItemStack item) {

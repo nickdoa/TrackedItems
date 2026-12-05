@@ -2,7 +2,7 @@ package com.trackeditems.util;
 
 import com.trackeditems.platform.ItemPresentation;
 import org.bukkit.ChatColor;
-import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 
 /** Legacy configuration colors and the server's item text implementation. */
 public final class ColorUtil {
@@ -22,7 +22,7 @@ public final class ColorUtil {
     private static ItemPresentation loadPresentation() {
         // Check the server API itself. Other plugins may bring Adventure to Spigot.
         try {
-            ItemStack.class.getMethod("effectiveName");
+            ItemMeta.class.getMethod("displayName");
         } catch (NoSuchMethodException spigot) {
             return new ItemPresentation();
         }

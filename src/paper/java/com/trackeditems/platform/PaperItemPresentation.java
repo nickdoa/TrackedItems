@@ -16,6 +16,22 @@ import java.util.function.Consumer;
 /** Only loaded on Paper and its forks, including Folia. */
 public final class PaperItemPresentation extends ItemPresentation {
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
+    private static final boolean HAS_EFFECTIVE_NAME = PaperPlatform.hasItemMethod("effectiveName");
+
+    // Early Paper 1.21 builds support component names but lack effectiveName().
+    private Component itemName(ItemStack item) {
+        if (HAS_EFFECTIVE_NAME) {
+            return item.effectiveName();
+        }
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null && meta.hasDisplayName()) {
+            return meta.displayName();
+        }
+        if (meta != null && meta.hasItemName()) {
+            return meta.itemName();
+        }
+        return Component.translatable(item.translationKey());
+    }
 
     private Component styled(String text) {
         return LEGACY.deserialize(text).decoration(TextDecoration.ITALIC, false);
@@ -23,12 +39,13 @@ public final class PaperItemPresentation extends ItemPresentation {
 
     @Override
     public String name(ItemStack item) {
-        return LEGACY.serialize(item.effectiveName());
+        String name = LEGACY.serialize(itemName(item));
+        return name.isEmpty() ? super.name(item) : name;
     }
 
     @Override
     public void prefix(ItemStack item, ItemMeta meta, int id) {
-        Component base = meta.hasDisplayName() ? meta.displayName() : item.effectiveName();
+        Component base = meta.hasDisplayName() ? meta.displayName() : itemName(item);
         meta.displayName(Component.empty().decoration(TextDecoration.ITALIC, false)
                 .append(styled("&6&l[#" + id + "] ")).append(base));
     }
@@ -62,7 +79,7 @@ public final class PaperItemPresentation extends ItemPresentation {
     private Component deathMessage(String format, String playerName, ItemStack item) {
         DeathLine line = splitDeathLine(format, playerName);
         return Component.empty().append(styled(line.before()))
-                .append(item.effectiveName().hoverEvent(item.asHoverEvent()))
+                .append(itemName(item).hoverEvent(item.asHoverEvent()))
                 .append(styled(line.after()));
     }
 
