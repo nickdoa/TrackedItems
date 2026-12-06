@@ -4,7 +4,6 @@ import com.trackeditems.TrackedItemsPlugin;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
@@ -13,6 +12,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,11 +30,25 @@ public class DataManager {
     private final TrackedItemsPlugin plugin;
     private final File file;
 
-    private final Map<Integer, TrackedItem> items = new LinkedHashMap<>();
+    // Region threads use this manager's monitor for compound catalog operations.
+    private Map<Integer, TrackedItem> items = new LinkedHashMap<>();
     private List<TrackedItem> sorted;
-    private BukkitTask pendingSave;
+    private Runnable pendingSave;
     private boolean loaded;
     private int nextId = 1;
+
+    // Capture state under the catalog monitor, then serialize writes separately.
+    private final Object diskLock = new Object();
+    private long snapshotId;
+    private long writtenId;
+
+    private record SavedItem(int id, UUID originalOwner, String originalName, long originalTimestamp,
+                             TrackedItem.Ownership owner, String snapshot, String lastName) {
+        SavedItem(TrackedItem item) {
+            this(item.getId(), item.getOriginalOwner(), item.getOriginalOwnerName(), item.getOriginalTimestamp(),
+                    item.getOwnership(), item.getSnapshotBase64(), item.getLastName());
+        }
+    }
 
     public DataManager(TrackedItemsPlugin plugin) {
         this.plugin = plugin;
@@ -42,7 +56,18 @@ public class DataManager {
     }
 
     /** Loads (or creates) data.yml into memory. */
-    public void load() {
+    public synchronized void load() {
+        if (pendingSave != null) {
+            pendingSave.run();
+            pendingSave = null;
+        }
+        synchronized (diskLock) {
+            writtenId = ++snapshotId; // Invalidate any captures from before the reload.
+            loadCatalog();
+        }
+    }
+
+    private void loadCatalog() {
         loaded = false;
         items.clear();
         sorted = null;
@@ -102,7 +127,7 @@ public class DataManager {
         String currentOwnerName = s.getString("current-owner-name", null);
         long currentTimestamp = s.getLong("current-timestamp", originalTimestamp);
 
-        String snapshot = s.getString("snapshot", "");
+        String snapshot = TrackedItem.upgradeSnapshot(s.getString("snapshot", ""));
         String lastName = s.getString("last-name", "");
 
         return new TrackedItem(id, originalOwner, originalOwnerName, originalTimestamp,
@@ -110,64 +135,88 @@ public class DataManager {
     }
 
     /** Combine all inventory changes in a tick into a single catalog write. */
-    public void requestSave() {
-        if (pendingSave == null) {
-            pendingSave = plugin.getServer().getScheduler().runTask(plugin, () -> {
-                pendingSave = null;
-                save();
-            });
+    public synchronized void requestSave() {
+        if (loaded && pendingSave == null) {
+            long requestedAt = snapshotId;
+            pendingSave = plugin.getTasks().later(() -> save(requestedAt));
         }
     }
 
-    /** Flush on the server thread, replacing the old file only after a complete write. */
+    /** Flush explicitly, including any changes waiting for the next tick. */
     public boolean save() {
-        if (!loaded) {
-            return false;
-        }
-        if (pendingSave != null) {
-            pendingSave.cancel();
-            pendingSave = null;
-        }
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.set("next-id", nextId);
+        return save(null);
+    }
 
-        for (TrackedItem record : items.values()) {
-            String path = "items." + record.getId();
-            yaml.set(path + ".id", record.getId());
-            yaml.set(path + ".original-owner-uuid", record.getOriginalOwner().toString());
-            yaml.set(path + ".original-owner-name", record.getOriginalOwnerName());
-            yaml.set(path + ".original-timestamp", record.getOriginalTimestamp());
-            yaml.set(path + ".current-owner-uuid",
-                    record.getCurrentOwner() == null ? "" : record.getCurrentOwner().toString());
-            yaml.set(path + ".current-owner-name", record.getCurrentOwnerName());
-            yaml.set(path + ".current-timestamp", record.getCurrentTimestamp());
-            yaml.set(path + ".snapshot", record.getSnapshotBase64());
-            yaml.set(path + ".last-name", record.getLastName());
-        }
-
-        try {
-            Path folder = Files.createDirectories(plugin.getDataFolder().toPath());
-            Path temp = Files.createTempFile(folder, "data-", ".tmp");
-            try {
-                yaml.save(temp.toFile());
-                try {
-                    Files.move(temp, file.toPath(), StandardCopyOption.ATOMIC_MOVE,
-                            StandardCopyOption.REPLACE_EXISTING);
-                } catch (AtomicMoveNotSupportedException ex) {
-                    Files.move(temp, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                }
-            } finally {
-                Files.deleteIfExists(temp);
+    private boolean save(@Nullable Long requestedAt) {
+        final long version;
+        final int next;
+        final List<SavedItem> records;
+        synchronized (this) {
+            if (!loaded) {
+                return false;
             }
-            return true;
-        } catch (IOException ex) {
-            plugin.getLogger().log(Level.SEVERE, "Failed to save data.yml", ex);
-            return false;
+            if (requestedAt != null && requestedAt != snapshotId) {
+                return true; // Already flushed while the callback was starting.
+            }
+            if (requestedAt == null && pendingSave != null) {
+                pendingSave.run();
+            }
+            pendingSave = null;
+            version = ++snapshotId;
+            next = nextId;
+            records = items.values().stream().map(SavedItem::new).toList();
+        }
+
+        synchronized (diskLock) {
+            // Another region may have finished writing a newer snapshot first.
+            if (version <= writtenId) {
+                return true;
+            }
+            try {
+                writeCatalog(next, records);
+                writtenId = version;
+                return true;
+            } catch (IOException | RuntimeException ex) {
+                plugin.getLogger().log(Level.SEVERE, "Failed to save data.yml", ex);
+                return false;
+            }
+        }
+    }
+
+    private void writeCatalog(int next, List<SavedItem> records) throws IOException {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("next-id", next);
+        for (SavedItem record : records) {
+            String path = "items." + record.id();
+            yaml.set(path + ".id", record.id());
+            yaml.set(path + ".original-owner-uuid", record.originalOwner().toString());
+            yaml.set(path + ".original-owner-name", record.originalName());
+            yaml.set(path + ".original-timestamp", record.originalTimestamp());
+            yaml.set(path + ".current-owner-uuid",
+                    record.owner().uuid() == null ? "" : record.owner().uuid().toString());
+            yaml.set(path + ".current-owner-name", record.owner().name());
+            yaml.set(path + ".current-timestamp", record.owner().timestamp());
+            yaml.set(path + ".snapshot", record.snapshot());
+            yaml.set(path + ".last-name", record.lastName());
+        }
+
+        Path folder = Files.createDirectories(file.toPath().getParent());
+        Path temp = Files.createTempFile(folder, "data-", ".tmp");
+        try {
+            yaml.save(temp.toFile());
+            try {
+                Files.move(temp, file.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(temp, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
         }
     }
 
     /** Reserves and returns the next unique tracked id. */
-    public int reserveNextId() {
+    public synchronized int reserveNextId() {
         if (nextId == Integer.MAX_VALUE) {
             throw new IllegalStateException("No tracked item IDs left");
         }
@@ -175,44 +224,53 @@ public class DataManager {
     }
 
     /** Adds (or replaces) a record in memory. Caller is responsible for save(). */
-    public void put(TrackedItem record) {
+    public synchronized void put(TrackedItem record) {
+        if (record.getId() <= 0) {
+            throw new IllegalArgumentException("Tracked item IDs must be positive");
+        }
+        nextId = Math.max(nextId, Math.incrementExact(record.getId()));
         items.put(record.getId(), record);
         sorted = null;
     }
 
     @Nullable
-    public TrackedItem get(int id) {
+    public synchronized TrackedItem get(int id) {
         return items.get(id);
     }
 
-    public boolean has(int id) {
+    public synchronized boolean has(int id) {
         return items.containsKey(id);
     }
 
     /** Removes a single tracked record. Caller is responsible for save(). */
     @Nullable
-    public TrackedItem remove(int id) {
+    public synchronized TrackedItem remove(int id) {
         sorted = null;
         return items.remove(id);
     }
 
     /** Keep IDs monotonic: offline players and containers can still hold old IDs. */
-    public int clearAll() {
-        int removed = items.size();
-        items.clear();
+    public synchronized int clearAll() {
+        return drain().size();
+    }
+
+    /** Detach the entire old catalog so region tasks clean only the records reset removed. */
+    public synchronized Map<Integer, TrackedItem> drain() {
+        Map<Integer, TrackedItem> removed = items;
+        items = new LinkedHashMap<>();
         sorted = null;
-        return removed;
+        return Collections.unmodifiableMap(removed);
     }
 
     /** All tracked items, sorted ascending by id (catalog order). */
-    public List<TrackedItem> getAllSorted() {
+    public synchronized List<TrackedItem> getAllSorted() {
         if (sorted == null) {
             sorted = items.values().stream().sorted(Comparator.comparingInt(TrackedItem::getId)).toList();
         }
         return sorted;
     }
 
-    public int size() {
+    public synchronized int size() {
         return items.size();
     }
 }

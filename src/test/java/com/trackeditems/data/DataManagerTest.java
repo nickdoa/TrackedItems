@@ -1,9 +1,7 @@
 package com.trackeditems.data;
 
 import com.trackeditems.TrackedItemsPlugin;
-import org.bukkit.Server;
-import org.bukkit.scheduler.BukkitScheduler;
-import org.bukkit.scheduler.BukkitTask;
+import com.trackeditems.platform.ServerTasks;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,9 +12,16 @@ import org.mockito.ArgumentCaptor;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -54,12 +59,10 @@ class DataManagerTest {
 
     @Test
     void savesChangesInOneBatchAndFlushesPendingChangesOnShutdown() {
-        Server server = mock(Server.class);
-        BukkitScheduler scheduler = mock(BukkitScheduler.class);
-        BukkitTask task = mock(BukkitTask.class);
-        when(plugin.getServer()).thenReturn(server);
-        when(server.getScheduler()).thenReturn(scheduler);
-        when(scheduler.runTask(eq(plugin), any(Runnable.class))).thenReturn(task);
+        ServerTasks scheduler = mock(ServerTasks.class);
+        Runnable cancel = mock(Runnable.class);
+        when(plugin.getTasks()).thenReturn(scheduler);
+        when(scheduler.later(any())).thenReturn(cancel);
         data.load();
         data.put(item(data.reserveNextId()));
         data.requestSave();
@@ -67,7 +70,7 @@ class DataManagerTest {
         data.requestSave();
 
         var callback = ArgumentCaptor.forClass(Runnable.class);
-        verify(scheduler).runTask(eq(plugin), callback.capture());
+        verify(scheduler).later(callback.capture());
         callback.getValue().run();
         DataManager reloaded = new DataManager(plugin);
         reloaded.load();
@@ -76,9 +79,64 @@ class DataManagerTest {
         data.remove(2);
         data.requestSave();
         assertTrue(data.save());
-        verify(task).cancel();
+        verify(cancel).run();
         reloaded.load();
         assertEquals(1, reloaded.size());
+    }
+
+    @Test
+    void concurrentRegionsReserveDistinctIdsAndPersistTheNewestCatalog() throws Exception {
+        data.load();
+        CyclicBarrier start = new CyclicBarrier(4);
+        try (var regions = Executors.newFixedThreadPool(4)) {
+            List<Future<Boolean>> writes = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                writes.add(regions.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    for (int j = 0; j < 25; j++) {
+                        data.put(item(data.reserveNextId()));
+                        data.getAllSorted();
+                    }
+                    return data.save();
+                }));
+            }
+            for (Future<Boolean> write : writes) {
+                assertTrue(write.get(10, TimeUnit.SECONDS));
+            }
+        }
+        DataManager reloaded = new DataManager(plugin);
+        reloaded.load();
+        assertEquals(IntStream.rangeClosed(1, 100).boxed().toList(),
+                reloaded.getAllSorted().stream().map(TrackedItem::getId).toList());
+        assertEquals(101, reloaded.reserveNextId());
+    }
+
+    @Test
+    void drainKeepsOldEntriesSeparateFromNewAssignments() {
+        data.load();
+        TrackedItem old = item(data.reserveNextId());
+        data.put(old);
+        data.getAllSorted();
+        Map<Integer, TrackedItem> removed = data.drain();
+        TrackedItem fresh = item(data.reserveNextId());
+        data.put(fresh);
+        assertEquals(Map.of(1, old), removed);
+        assertEquals(List.of(fresh), data.getAllSorted());
+        assertEquals(2, fresh.getId());
+    }
+
+    @Test
+    void ownershipViewsRemainCoherentAcrossTransfersAndDrops() {
+        TrackedItem record = item(1);
+        var previous = record.getOwnership();
+        record.setCurrentOwner(ORIGINAL, "Alex");
+        var transferred = record.getOwnership();
+        record.clearCurrentOwner();
+        assertEquals(new TrackedItem.Ownership(CURRENT, "Steve", 200L), previous);
+        assertEquals(ORIGINAL, transferred.uuid());
+        assertEquals("Alex", transferred.name());
+        assertNull(record.getOwnership().uuid());
+        assertNull(record.getOwnership().name());
     }
 
     @Test
