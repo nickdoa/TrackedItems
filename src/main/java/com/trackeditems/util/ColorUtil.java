@@ -1,59 +1,36 @@
 package com.trackeditems.util;
 
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import com.trackeditems.platform.ItemPresentation;
+import org.bukkit.ChatColor;
+import org.bukkit.inventory.ItemStack;
 
-import java.util.ArrayList;
-import java.util.List;
-
-/**
- * Translates legacy {@code &}-style colour strings into Adventure
- * {@link Component}s and back. All item-facing components have the default
- * italic decoration disabled so names/lore render cleanly (Minecraft otherwise
- * italicises any custom name/lore).
- */
+/** Legacy configuration colors and the server's item text implementation. */
 public final class ColorUtil {
-
-    private static final LegacyComponentSerializer LEGACY =
-            LegacyComponentSerializer.legacyAmpersand();
+    private static final ItemPresentation TEXT = loadPresentation();
 
     private ColorUtil() {
     }
 
-    /**
-     * Deserializes a legacy {@code &} string into a component with the default
-     * italic decoration turned off.
-     */
-    public static Component legacy(String input) {
-        if (input == null) {
-            return Component.empty();
-        }
-        return LEGACY.deserialize(input).decoration(TextDecoration.ITALIC, false);
+    public static String legacy(String input) {
+        return input == null ? "" : ChatColor.translateAlternateColorCodes('&', input);
     }
 
-    /** Convenience for chat messages (keeps the standard italic-off behaviour). */
-    public static Component chat(String input) {
-        return legacy(input);
+    public static ItemPresentation text() {
+        return TEXT;
     }
 
-    /** Maps a list of legacy strings to a list of components. */
-    public static List<Component> legacyList(List<String> input) {
-        List<Component> out = new ArrayList<>();
-        if (input == null) {
-            return out;
+    private static ItemPresentation loadPresentation() {
+        // Check the server API itself. Other plugins may bring Adventure to Spigot.
+        try {
+            ItemStack.class.getMethod("effectiveName");
+        } catch (NoSuchMethodException spigot) {
+            return new ItemPresentation();
         }
-        for (String line : input) {
-            out.add(legacy(line));
+        try {
+            return Class.forName("com.trackeditems.platform.PaperItemPresentation")
+                    .asSubclass(ItemPresentation.class).getConstructor().newInstance();
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException("Cannot load Paper item presentation", ex);
         }
-        return out;
-    }
-
-    /** Serializes a component back into a legacy {@code &} string (plain-ish). */
-    public static String toLegacy(Component component) {
-        if (component == null) {
-            return "";
-        }
-        return LEGACY.serialize(component);
     }
 }

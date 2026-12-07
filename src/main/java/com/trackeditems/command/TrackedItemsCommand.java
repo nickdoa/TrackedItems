@@ -223,7 +223,7 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
     }
 
     private void doAbout(CommandSender sender) {
-        var meta = plugin.getPluginMeta();
+        var meta = plugin.getDescription();
         String authors = meta.getAuthors().isEmpty() ? "Unknown" : String.join(", ", meta.getAuthors());
 
         sender.sendMessage(ColorUtil.legacy("&6&l" + meta.getName() + " &7v" + meta.getVersion()));

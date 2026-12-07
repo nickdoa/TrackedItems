@@ -2,7 +2,6 @@ package com.trackeditems.config;
 
 import com.trackeditems.TrackedItemsPlugin;
 import com.trackeditems.util.ColorUtil;
-import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -15,7 +14,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Level;
 
 /**
@@ -36,7 +37,7 @@ public class PluginConfig {
             this.material = material;
             this.slot = slot;
             this.name = name;
-            this.lore = lore;
+            this.lore = List.copyOf(lore);
         }
     }
 
@@ -45,75 +46,58 @@ public class PluginConfig {
 
     private final TrackedItemsPlugin plugin;
 
-    private FileConfiguration messages;
+    public record GuiSettings(String title, int rows, boolean hideArrowsWhenUnavailable,
+                              GuiItemSpec filler, GuiItemSpec infoItem, GuiItemSpec nextPage,
+                              GuiItemSpec previousPage, String noneText, List<String> loreLines) {
+    }
 
-    // settings
-    private int scanIntervalSeconds;
-    private boolean ignoreAdmins;
+    private record Settings(int scanIntervalSeconds, boolean ignoreAdmins, GuiSettings gui,
+                            String deathBroadcast, Map<String, String> messages) {
+    }
 
-    // gui
-    private String guiTitle;
-    private int guiRows;
-    private boolean hideArrowsWhenUnavailable;
-    private GuiItemSpec filler;
-    private GuiItemSpec infoItem;
-    private GuiItemSpec nextPage;
-    private GuiItemSpec previousPage;
-
-    // tracked-item-lore
-    private String trackedLoreNoneText;
-    private List<String> trackedLoreLines;
-
-    // broadcasts
-    private String deathBroadcast;
-
-    // messages
-    private String messagePrefix;
+    // Region threads always see a complete configuration, including message defaults.
+    private volatile Settings settings;
 
     public PluginConfig(TrackedItemsPlugin plugin) {
         this.plugin = plugin;
     }
 
     /** (Re)reads config.yml and messages.yml from disk and caches values. */
-    public boolean reload() {
-        YamlConfiguration cfg;
+    public synchronized boolean reload() {
         try {
             // Parse both files before changing the live settings or making a backup.
-            cfg = readFile("config.yml");
+            YamlConfiguration cfg = readFile("config.yml");
             YamlConfiguration newMessages = readFile("messages.yml");
             upgradeConfigIfOutdated(cfg);
-            this.messages = newMessages;
+            GuiSettings gui = new GuiSettings(
+                    ColorUtil.legacy(cfg.getString("gui.title", "&8Tracked Items")),
+                    Math.clamp(cfg.getInt("gui.rows", 6), 2, 6),
+                    cfg.getBoolean("gui.hide-arrows-when-unavailable", false),
+                    readItem(cfg, "gui.filler", Material.BLACK_STAINED_GLASS_PANE),
+                    readItem(cfg, "gui.info-item", Material.BOOK),
+                    readItem(cfg, "gui.next-page", Material.ARROW),
+                    readItem(cfg, "gui.previous-page", Material.ARROW),
+                    cfg.getString("tracked-item-lore.none-text", "&7None"),
+                    List.copyOf(cfg.getStringList("tracked-item-lore.lines")));
+            Map<String, String> messages = new HashMap<>();
+            newMessages.options().copyDefaults(true);
+            for (String key : newMessages.getKeys(false)) {
+                String value = newMessages.getString(key);
+                if (value != null) {
+                    messages.put(key, value);
+                }
+            }
+            settings = new Settings(
+                    Math.max(1, cfg.getInt("settings.scan-interval", 30)),
+                    cfg.getBoolean("settings.ignore-admins", true), gui,
+                    cfg.getString("broadcasts.death-drop",
+                            "&6&l[Tracked Items] &e{player} &7has died and dropped {item}"),
+                    Map.copyOf(messages));
+            return true;
         } catch (IOException | InvalidConfigurationException | IllegalArgumentException ex) {
             plugin.getLogger().log(Level.SEVERE, "Failed to read TrackedItems settings", ex);
             return false;
         }
-
-        // --- settings ---
-        this.scanIntervalSeconds = Math.max(1, cfg.getInt("settings.scan-interval", 30));
-        this.ignoreAdmins = cfg.getBoolean("settings.ignore-admins", true);
-
-        // --- gui ---
-        this.guiTitle = cfg.getString("gui.title", "&8Tracked Items");
-        this.guiRows = clampRows(cfg.getInt("gui.rows", 6));
-        this.hideArrowsWhenUnavailable = cfg.getBoolean("gui.hide-arrows-when-unavailable", false);
-
-        this.filler = readItem(cfg, "gui.filler", Material.BLACK_STAINED_GLASS_PANE);
-        this.infoItem = readItem(cfg, "gui.info-item", Material.BOOK);
-        this.nextPage = readItem(cfg, "gui.next-page", Material.ARROW);
-        this.previousPage = readItem(cfg, "gui.previous-page", Material.ARROW);
-
-        // --- tracked-item-lore ---
-        this.trackedLoreNoneText = cfg.getString("tracked-item-lore.none-text", "&7None");
-        this.trackedLoreLines = cfg.getStringList("tracked-item-lore.lines");
-
-        // --- broadcasts ---
-        this.deathBroadcast = cfg.getString("broadcasts.death-drop",
-                "&6&l[Tracked Items] &e{player} &7has died and dropped {item}");
-
-        // --- messages ---
-        String prefix = messages.getString("prefix");
-        this.messagePrefix = prefix == null ? "" : prefix;
-        return true;
     }
 
     private YamlConfiguration readFile(String name) throws IOException, InvalidConfigurationException {
@@ -153,10 +137,6 @@ public class PluginConfig {
         plugin.getLogger().info("Upgraded config.yml. Previous settings saved in " + backup.getName());
     }
 
-    private int clampRows(int rows) {
-        return Math.clamp(rows, 2, 6);
-    }
-
     private GuiItemSpec readItem(FileConfiguration cfg, String path, Material def) {
         Material material = parseMaterial(cfg.getString(path + ".material"), def);
         int slot = cfg.getInt(path + ".slot", -1);
@@ -181,64 +161,35 @@ public class PluginConfig {
     // ---- getters ----
 
     public int getScanIntervalSeconds() {
-        return scanIntervalSeconds;
+        return settings.scanIntervalSeconds();
     }
 
     public boolean isIgnoreAdmins() {
-        return ignoreAdmins;
+        return settings.ignoreAdmins();
     }
 
-    public Component getGuiTitle() {
-        return ColorUtil.legacy(guiTitle);
+    public GuiSettings gui() {
+        return settings.gui();
     }
 
     public int getGuiRows() {
-        return guiRows;
-    }
-
-    public boolean isHideArrowsWhenUnavailable() {
-        return hideArrowsWhenUnavailable;
+        return gui().rows();
     }
 
     public GuiItemSpec getFiller() {
-        return filler;
-    }
-
-    public GuiItemSpec getInfoItem() {
-        return infoItem;
-    }
-
-    public GuiItemSpec getNextPage() {
-        return nextPage;
-    }
-
-    public GuiItemSpec getPreviousPage() {
-        return previousPage;
-    }
-
-    public String getTrackedLoreNoneText() {
-        return trackedLoreNoneText;
-    }
-
-    public List<String> getTrackedLoreLines() {
-        return trackedLoreLines;
+        return gui().filler();
     }
 
     public String getDeathBroadcast() {
-        return deathBroadcast;
+        return settings.deathBroadcast();
     }
 
     // ---- messages ----
 
-    /** Resolves a message key into a component, applying {prefix} and any extra pairs. */
-    public Component message(String key, String... replacements) {
-        // Single-arg getString consults the bundled defaults; only truly unknown
-        // keys fall back to showing the key itself.
-        String raw = messages.getString(key);
-        if (raw == null) {
-            raw = key;
-        }
-        raw = raw.replace("{prefix}", messagePrefix == null ? "" : messagePrefix);
+    /** Resolves a message key, applying {prefix} and any extra pairs. */
+    public String message(String key, String... replacements) {
+        Map<String, String> messages = settings.messages();
+        String raw = messages.getOrDefault(key, key).replace("{prefix}", messages.getOrDefault("prefix", ""));
         for (int i = 0; i + 1 < replacements.length; i += 2) {
             raw = raw.replace(replacements[i], replacements[i + 1]);
         }

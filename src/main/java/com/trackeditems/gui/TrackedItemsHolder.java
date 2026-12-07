@@ -1,8 +1,14 @@
 package com.trackeditems.gui;
 
+import com.trackeditems.config.PluginConfig;
+import com.trackeditems.data.TrackedItem;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Marker {@link InventoryHolder} that identifies a Tracked Items catalog GUI and
@@ -11,23 +17,22 @@ import org.jetbrains.annotations.NotNull;
  */
 public class TrackedItemsHolder implements InventoryHolder {
 
-    private int page;
+    // Only the viewer's thread touches this inventory and its decoded item cache.
+    final Map<TrackedItem, ItemStack> snapshots = new HashMap<>();
+    final PluginConfig.GuiSettings settings;
+    private int page = -1;
     private final int infoSlot;
     private final int nextSlot;
     private final int prevSlot;
     private boolean hasNext;
-    private boolean hasPrev;
 
     private Inventory inventory;
 
-    public TrackedItemsHolder(int page, int infoSlot, int nextSlot, int prevSlot,
-                              boolean hasNext, boolean hasPrev) {
-        this.page = page;
+    public TrackedItemsHolder(PluginConfig.GuiSettings settings, int infoSlot, int nextSlot, int prevSlot) {
+        this.settings = settings;
         this.infoSlot = infoSlot;
         this.nextSlot = nextSlot;
         this.prevSlot = prevSlot;
-        this.hasNext = hasNext;
-        this.hasPrev = hasPrev;
     }
 
     public int getPage() {
@@ -37,7 +42,6 @@ public class TrackedItemsHolder implements InventoryHolder {
     void setPage(int page, boolean hasNext) {
         this.page = page;
         this.hasNext = hasNext;
-        this.hasPrev = page > 0;
     }
 
     public int getInfoSlot() {
@@ -57,7 +61,7 @@ public class TrackedItemsHolder implements InventoryHolder {
     }
 
     public boolean hasPrev() {
-        return hasPrev;
+        return page > 0;
     }
 
     void setInventory(Inventory inventory) {

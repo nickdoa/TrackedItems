@@ -27,7 +27,7 @@ public class GuiListener implements Listener {
     @EventHandler
     public void onClick(InventoryClickEvent event) {
         Inventory top = event.getView().getTopInventory();
-        if (!(top.getHolder(false) instanceof TrackedItemsHolder holder)) {
+        if (!(top.getHolder() instanceof TrackedItemsHolder holder)) {
             return;
         }
 
@@ -49,13 +49,13 @@ public class GuiListener implements Listener {
         if (raw == holder.getNextSlot()) {
             if (holder.hasNext()) {
                 gui.showPage(holder, holder.getPage() + 1);
-            } else if (!config.isHideArrowsWhenUnavailable()) {
+            } else if (!holder.settings.hideArrowsWhenUnavailable()) {
                 config.send(player, "no-next-page");
             }
         } else if (raw == holder.getPrevSlot()) {
             if (holder.hasPrev()) {
                 gui.showPage(holder, holder.getPage() - 1);
-            } else if (!config.isHideArrowsWhenUnavailable()) {
+            } else if (!holder.settings.hideArrowsWhenUnavailable()) {
                 config.send(player, "no-previous-page");
             }
         }
@@ -64,7 +64,7 @@ public class GuiListener implements Listener {
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
         Inventory top = event.getView().getTopInventory();
-        if (!(top.getHolder(false) instanceof TrackedItemsHolder)) {
+        if (!(top.getHolder() instanceof TrackedItemsHolder)) {
             return;
         }
         int topSize = top.getSize();

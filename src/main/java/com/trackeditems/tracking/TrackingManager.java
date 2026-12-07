@@ -6,21 +6,20 @@ import com.trackeditems.data.DataManager;
 import com.trackeditems.data.TrackedItem;
 import com.trackeditems.util.ColorUtil;
 import com.trackeditems.util.ItemKeys;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The heart of the plugin: assigns tracked numbers to template items the moment
@@ -37,10 +36,10 @@ public class TrackingManager {
     private final PluginConfig config;
     private final DataManager data;
     private final ItemKeys keys;
-    private final Set<UUID> pendingScans = new HashSet<>();
+    private final Set<UUID> pendingScans = ConcurrentHashMap.newKeySet();
 
     @Nullable
-    private BukkitTask scanTask;
+    private Runnable scanTask;
 
     public TrackingManager(TrackedItemsPlugin plugin, PluginConfig config,
                            DataManager data, ItemKeys keys) {
@@ -55,22 +54,17 @@ public class TrackingManager {
     // ------------------------------------------------------------------
 
     /** Starts (or restarts) the repeating inventory scan using the configured interval. */
-    public void startScanTask() {
+    public synchronized void startScanTask() {
         stopScanTask();
         long ticks = Math.max(20L, config.getScanIntervalSeconds() * 20L);
-        this.scanTask = Bukkit.getScheduler().runTaskTimer(plugin, this::scanAll, ticks, ticks);
+        this.scanTask = plugin.getTasks().repeat(
+                () -> plugin.getTasks().forEachPlayer(this::processPlayer), ticks, ticks);
     }
 
-    public void stopScanTask() {
+    public synchronized void stopScanTask() {
         if (scanTask != null) {
-            scanTask.cancel();
+            scanTask.run();
             scanTask = null;
-        }
-    }
-
-    private void scanAll() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            processPlayer(player);
         }
     }
 
@@ -80,13 +74,10 @@ public class TrackingManager {
         if (!plugin.isEnabled() || !pendingScans.add(id)) {
             return;
         }
-        Bukkit.getScheduler().runTask(plugin, () -> {
+        plugin.getTasks().nextTick(player, () -> {
             pendingScans.remove(id);
-            Player online = Bukkit.getPlayer(id);
-            if (online != null) {
-                processPlayer(online);
-            }
-        });
+            processPlayer(player);
+        }, () -> pendingScans.remove(id));
     }
 
     // ------------------------------------------------------------------
@@ -113,10 +104,10 @@ public class TrackingManager {
             if (item == null) {
                 continue;
             }
-            Integer id = keys.getId(item);
-            if (id != null) {
-                changed |= updateOwnership(player, id);
-            } else if (item.getAmount() == 1 && keys.isTemplate(item)) {
+            int id = keys.inspect(item);
+            if (id > 0) {
+                changed |= updateOwnership(player.getUniqueId(), player.getName(), id);
+            } else if (id == ItemKeys.TEMPLATE && item.getAmount() == 1) {
                 // A stack would copy the same ID onto both halves when split.
                 ItemStack assigned = assignNew(player, item);
                 if (assigned != null) {
@@ -147,7 +138,7 @@ public class TrackingManager {
             keys.clearAll(snapMeta);
             snapshot.setItemMeta(snapMeta);
         }
-        String originalName = ColorUtil.toLegacy(templateItem.effectiveName());
+        String originalName = ColorUtil.text().name(templateItem);
 
         ItemStack result = templateItem.clone();
         ItemMeta meta = result.getItemMeta();
@@ -155,24 +146,17 @@ public class TrackingManager {
             return null;
         }
 
-        int id = data.reserveNextId();
-
-        keys.setId(meta, id);
-
-        Component base = meta.hasDisplayName() ? meta.displayName() : result.effectiveName();
-        Component prefix = ColorUtil.legacy("&6&l[#" + id + "] ");
-        meta.displayName(Component.empty().decoration(TextDecoration.ITALIC, false)
-                .append(prefix).append(base));
-        result.setItemMeta(meta);
-
+        String encoded = TrackedItem.encodeSnapshot(snapshot);
+        UUID owner = player.getUniqueId();
+        String name = player.getName();
         long now = System.currentTimeMillis();
-        TrackedItem record = new TrackedItem(
-                id,
-                player.getUniqueId(), player.getName(), now,
-                player.getUniqueId(), player.getName(), now,
-                TrackedItem.encodeSnapshot(snapshot),
-                originalName);
-        data.put(record);
+        int id = data.reserveNextId();
+        keys.setId(meta, id);
+        ColorUtil.text().prefix(result, meta, id);
+        if (!result.setItemMeta(meta)) {
+            return null;
+        }
+        data.put(new TrackedItem(id, owner, name, now, owner, name, now, encoded, originalName));
 
         plugin.getLogger().info("Assigned tracked item #" + id + " to "
                 + player.getName() + " (" + originalName + ").");
@@ -184,32 +168,26 @@ public class TrackingManager {
      *
      * @return true if the record changed (and needs saving)
      */
-    private boolean updateOwnership(Player player, int id) {
-        TrackedItem record = data.get(id);
-        if (record == null) {
-            // The item carries an id we no longer track (removed via /ti remove or
-            // cleared via /ti reset). Leave it alone; it just won't show in the catalog.
-            return false;
+    private boolean updateOwnership(UUID owner, String name, int id) {
+        synchronized (data) {
+            TrackedItem record = data.get(id);
+            if (record == null) {
+                return false; // Never recreate retired IDs from stale copies.
+            }
+            boolean changed = false;
+            if (!owner.equals(record.getCurrentOwner())) {
+                record.setCurrentOwner(owner, name);
+                changed = true;
+            } else if (!name.equals(record.getCurrentOwnerName())) {
+                record.setCurrentOwnerName(name);
+                changed = true;
+            }
+            if (owner.equals(record.getOriginalOwner()) && !name.equals(record.getOriginalOwnerName())) {
+                record.setOriginalOwnerName(name);
+                changed = true;
+            }
+            return changed;
         }
-
-        boolean changed = false;
-
-        if (!player.getUniqueId().equals(record.getCurrentOwner())) {
-            record.setCurrentOwner(player.getUniqueId(), player.getName());
-            changed = true;
-        } else if (!player.getName().equals(record.getCurrentOwnerName())) {
-            record.setCurrentOwnerName(player.getName());
-            changed = true;
-        }
-
-        // Keep the original owner's display name fresh if this is them.
-        if (player.getUniqueId().equals(record.getOriginalOwner())
-                && !player.getName().equals(record.getOriginalOwnerName())) {
-            record.setOriginalOwnerName(player.getName());
-            changed = true;
-        }
-
-        return changed;
     }
 
     // ------------------------------------------------------------------
@@ -219,12 +197,13 @@ public class TrackingManager {
     /** Handles a death: broadcasts for any tracked item that actually drops. */
     public void handleDeath(PlayerDeathEvent event) {
         List<ItemStack> drops = event.getDrops();
-        if (event.isCancelled() || event.getKeepInventory() || drops.isEmpty()) {
+        // Paper also makes deaths cancellable. The listener ignores cancelled events.
+        if (event.getKeepInventory() || drops.isEmpty()) {
             return;
         }
 
         Set<Integer> excluded = new HashSet<>();
-        for (ItemStack kept : event.getItemsToKeep()) {
+        for (ItemStack kept : plugin.getPlatform().keptItems(event)) {
             excluded.add(keys.getId(kept));
         }
         boolean changed = false;
@@ -233,15 +212,17 @@ public class TrackingManager {
             if (id == null || !excluded.add(id)) {
                 continue;
             }
-            TrackedItem record = data.get(id);
-            if (record == null) {
-                continue;
+            synchronized (data) {
+                TrackedItem record = data.get(id);
+                if (record == null) {
+                    continue;
+                }
+                if (record.hasCurrentOwner()) {
+                    record.clearCurrentOwner();
+                    changed = true;
+                }
             }
             broadcastDeathDrop(event.getEntity(), drop);
-            if (record.hasCurrentOwner()) {
-                record.clearCurrentOwner();
-                changed = true;
-            }
         }
 
         if (changed) {
@@ -253,24 +234,13 @@ public class TrackingManager {
         String fmt = config.getDeathBroadcast();
         String playerName = player.getName();
 
-        // The item's name already includes the "[#id] " prefix; make it hoverable.
-        Component itemName = item.effectiveName().hoverEvent(item.asHoverEvent());
-
-        Component message;
-        int idx = fmt.indexOf("{item}");
-        if (idx < 0) {
-            message = ColorUtil.legacy(fmt.replace("{player}", playerName))
-                    .append(Component.space())
-                    .append(itemName);
+        if (plugin.getTasks().isFolia()) {
+            var message = ColorUtil.text().death(fmt, playerName, item);
+            plugin.getTasks().forEachPlayer(message::accept);
+            message.accept(Bukkit.getConsoleSender());
         } else {
-            String before = fmt.substring(0, idx).replace("{player}", playerName);
-            String after = fmt.substring(idx + "{item}".length()).replace("{player}", playerName);
-            message = ColorUtil.legacy(before).append(itemName).append(ColorUtil.legacy(after));
+            ColorUtil.text().broadcastDeath(fmt, playerName, item);
         }
-
-        Bukkit.broadcast(Component.empty());
-        Bukkit.broadcast(message);
-        Bukkit.broadcast(Component.empty());
     }
 
     /** Called when a tracked item is dropped by a player (no longer owned). */
@@ -279,11 +249,14 @@ public class TrackingManager {
         if (id == null) {
             return;
         }
-        TrackedItem record = data.get(id);
-        if (record != null && record.hasCurrentOwner()) {
+        synchronized (data) {
+            TrackedItem record = data.get(id);
+            if (record == null || !record.hasCurrentOwner()) {
+                return;
+            }
             record.clearCurrentOwner();
-            data.requestSave();
         }
+        data.requestSave();
     }
 
     // ------------------------------------------------------------------
@@ -298,13 +271,22 @@ public class TrackingManager {
      */
     @Nullable
     public TrackedItem removeTracked(int id) {
-        TrackedItem record = data.get(id);
-        if (record == null) {
-            return null;
+        return removeTracked(id, null);
+    }
+
+    /** A transfer on another region must invalidate an admin's previous owner check. */
+    @Nullable
+    public TrackedItem removeTracked(int id, @Nullable TrackedItem.Ownership expectedOwner) {
+        TrackedItem record;
+        synchronized (data) {
+            record = data.get(id);
+            if (record == null || (expectedOwner != null && expectedOwner != record.getOwnership())) {
+                return null;
+            }
+            data.remove(id);
         }
-        cleanOnlineItems(id);
-        data.remove(id);
         data.save();
+        cleanOnlineItems(Map.of(id, record));
         return record;
     }
 
@@ -315,63 +297,53 @@ public class TrackingManager {
      * @return how many records were removed
      */
     public int resetAll() {
-        cleanOnlineItems(null);
-        int removed = data.clearAll();
+        Map<Integer, TrackedItem> removed = data.drain();
         data.save();
-        return removed;
+        cleanOnlineItems(removed);
+        return removed.size();
     }
 
     /** Decode snapshots only for items actually held, including those on cursors. */
-    private void cleanOnlineItems(@Nullable Integer targetId) {
-        for (Player player : Bukkit.getOnlinePlayers()) {
+    private void cleanOnlineItems(Map<Integer, TrackedItem> removed) {
+        if (removed.isEmpty()) {
+            return;
+        }
+        plugin.getTasks().forEachPlayer(player -> {
             PlayerInventory inventory = player.getInventory();
             ItemStack[] contents = inventory.getContents();
             for (int i = 0; i < contents.length; i++) {
-                if (cleanIfTracked(contents[i], targetId)) {
+                if (cleanIfTracked(contents[i], removed)) {
                     inventory.setItem(i, contents[i]);
                 }
             }
             ItemStack cursor = player.getItemOnCursor();
-            if (cleanIfTracked(cursor, targetId)) {
+            if (cleanIfTracked(cursor, removed)) {
                 player.setItemOnCursor(cursor);
             }
-        }
+        });
     }
 
-    private boolean cleanIfTracked(ItemStack item, @Nullable Integer targetId) {
+    private boolean cleanIfTracked(ItemStack item, Map<Integer, TrackedItem> removed) {
         Integer id = keys.getId(item);
-        if (id == null || (targetId != null && !targetId.equals(id))) {
-            return false;
-        }
-        return unmarkItem(item);
+        TrackedItem record = id == null ? null : removed.get(id);
+        return record != null && unmarkItem(item, id, record);
     }
 
     /** Strip only our own tags and restore the original name, leaving other metadata intact. */
     public boolean unmarkItem(ItemStack item) {
+        Integer id = keys.getId(item);
+        return unmarkItem(item, id, id == null ? null : data.get(id));
+    }
+
+    private boolean unmarkItem(ItemStack item, @Nullable Integer id, @Nullable TrackedItem record) {
         ItemMeta meta = item.getItemMeta();
         if (meta == null || !keys.isManaged(item)) {
             return false;
         }
-        Integer id = keys.getId(item);
         keys.clearAll(meta);
         if (id != null) {
-            TrackedItem record = data.get(id);
-            restoreName(meta, id, record == null ? null : record.toSnapshotItem());
+            ColorUtil.text().restore(meta, id, record == null ? null : record.toSnapshotItem());
         }
         return item.setItemMeta(meta);
-    }
-
-    /** Retired copies can come back from storage after the snapshot is gone. */
-    private void restoreName(ItemMeta meta, int id, @Nullable ItemStack snapshot) {
-        if (snapshot == null) {
-            Component name = meta.displayName();
-            if (name != null) {
-                meta.displayName(name.replaceText(text -> text.match("^\\[#" + id + "\\] ")
-                        .once().replacement(Component.empty())));
-            }
-            return;
-        }
-        ItemMeta original = snapshot.getItemMeta();
-        meta.displayName(original == null ? null : original.displayName());
     }
 }

@@ -9,6 +9,12 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                maven { url = uri("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") }
+            }
+            filter { includeGroup("org.spigotmc") }
+        }
         maven {
             name = "papermc"
             url = uri("https://repo.papermc.io/repository/maven-public/")

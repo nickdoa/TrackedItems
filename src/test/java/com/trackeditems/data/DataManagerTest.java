@@ -2,6 +2,9 @@ package com.trackeditems.data;
 
 import com.trackeditems.TrackedItemsPlugin;
 import com.trackeditems.platform.ServerTasks;
+import org.bukkit.Bukkit;
+import org.bukkit.inventory.ItemFactory;
+import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -10,9 +13,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -137,6 +142,37 @@ class DataManagerTest {
         assertEquals("Alex", transferred.name());
         assertNull(record.getOwnership().uuid());
         assertNull(record.getOwnership().name());
+    }
+
+    @Test
+    void newSnapshotsRoundTripThroughBukkitYaml() {
+        ItemStack source = mock(ItemStack.class);
+        when(source.serialize()).thenReturn(Map.of("type", "GOLDEN_APPLE", "amount", 1));
+        String encoded = TrackedItem.encodeSnapshot(source);
+        TrackedItem record = new TrackedItem(1, ORIGINAL, "Alex", 100L, CURRENT, "Steve", 200L,
+                encoded, "Golden Apple");
+        try (var stacks = mockStatic(ItemStack.class)) {
+            stacks.when(() -> ItemStack.deserialize(argThat(values -> "GOLDEN_APPLE".equals(values.get("type")))))
+                    .thenReturn(source);
+            assertSame(source, record.toSnapshotItem());
+        }
+    }
+
+    @Test
+    void spigotUsesThePreviewAndPreservesTheOriginalPaperBytes() {
+        String yaml = "paper: AQID\npreview: minecraft:golden_apple\n";
+        String encoded = "yaml1:" + Base64.getEncoder().encodeToString(yaml.getBytes(StandardCharsets.UTF_8));
+        data.load();
+        data.put(new TrackedItem(1, ORIGINAL, "Alex", 100L, CURRENT, "Steve", 200L, encoded, "Golden Apple"));
+        restart();
+        ItemFactory factory = mock(ItemFactory.class);
+        ItemStack preview = mock(ItemStack.class);
+        when(factory.createItemStack("minecraft:golden_apple")).thenReturn(preview);
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::getItemFactory).thenReturn(factory);
+            assertSame(preview, data.get(1).toSnapshotItem());
+        }
+        assertEquals(encoded, data.get(1).getSnapshotBase64());
     }
 
     @Test
