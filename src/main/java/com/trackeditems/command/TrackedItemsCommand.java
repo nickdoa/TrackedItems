@@ -6,7 +6,6 @@ import com.trackeditems.data.DataManager;
 import com.trackeditems.data.TrackedItem;
 import com.trackeditems.gui.GuiManager;
 import com.trackeditems.tracking.TrackingManager;
-import com.trackeditems.util.ColorUtil;
 import com.trackeditems.util.ItemKeys;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
@@ -78,7 +77,7 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             case "remove" -> doRemove(sender, args);
             case "reset" -> doReset(sender, args);
             case "reload" -> doReload(sender);
-            case "about" -> doAbout(sender);
+            case "about" -> config.sendAbout(sender);
             default -> config.send(sender, "unknown-command");
         }
     }
@@ -229,23 +228,6 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
         }
         int removed = tracking.resetAll();
         config.send(sender, "reset-done", "{count}", String.valueOf(removed));
-    }
-
-    private void doAbout(CommandSender sender) {
-        var meta = plugin.getDescription();
-        String authors = meta.getAuthors().isEmpty() ? "Unknown" : String.join(", ", meta.getAuthors());
-
-        sender.sendMessage(ColorUtil.legacy("&6&l" + meta.getName() + " &7v" + meta.getVersion()));
-        sender.sendMessage(ColorUtil.legacy("&7Author: &e" + authors));
-        sender.sendMessage(ColorUtil.legacy("&7A tracked item catalog system."));
-        sender.sendMessage(ColorUtil.legacy("&7Commands:"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti &7- Open the tracked items catalog"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti mark &7- Mark the held item as a template &8(admin)"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti unmark &7- Remove tracking and the held item's catalog record &8(admin)"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti remove <player> <id> &7- Remove by owner, use - for unowned &8(admin)"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti reset &7- Remove ALL tracked items &8(admin)"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti reload &7- Reload config files &8(admin)"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti about &7- Show this info"));
     }
 
     @Nullable

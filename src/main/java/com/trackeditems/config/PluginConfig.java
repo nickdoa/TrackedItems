@@ -7,13 +7,17 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +47,9 @@ public class PluginConfig {
 
     /** Bump this whenever the bundled config.yml defaults change in a way users should get. */
     private static final int CONFIG_VERSION = 2;
+    // The original prompt suggested typing a chat message instead of running the command.
+    private static final String OLD_RESET_PROMPT =
+            "&fAre you sure you want to reset &nall&r &ftracked items? Type \"&aconfirm&f\" to confirm.";
 
     private final TrackedItemsPlugin plugin;
 
@@ -52,8 +59,10 @@ public class PluginConfig {
     }
 
     private record Settings(int scanIntervalSeconds, boolean ignoreAdmins, GuiSettings gui,
-                            String deathBroadcast, Map<String, String> messages) {
+                            @Nullable String deathBroadcast, Map<String, String> messages, List<String> about) {
     }
+
+    private record LoadedFile(File file, YamlConfiguration yaml, int version, boolean changed) {}
 
     // Region threads always see a complete configuration, including message defaults.
     private volatile Settings settings;
@@ -66,9 +75,17 @@ public class PluginConfig {
     public synchronized boolean reload() {
         try {
             // Parse both files before changing the live settings or making a backup.
-            YamlConfiguration cfg = readFile("config.yml");
-            YamlConfiguration newMessages = readFile("messages.yml");
-            upgradeConfigIfOutdated(cfg);
+            LoadedFile configFile = readFile("config.yml");
+            LoadedFile messagesFile = readFile("messages.yml");
+            YamlConfiguration cfg = configFile.yaml();
+            YamlConfiguration newMessages = messagesFile.yaml();
+            if (cfg.contains("broadcasts.enabled") && !cfg.isBoolean("broadcasts.enabled")) {
+                throw new InvalidConfigurationException("broadcasts.enabled must be true or false");
+            }
+            if (!newMessages.isList("about") || newMessages.getList("about").stream()
+                    .anyMatch(line -> !(line instanceof String))) {
+                throw new InvalidConfigurationException("messages.yml about must be a list of strings");
+            }
             GuiSettings gui = new GuiSettings(
                     ColorUtil.legacy(cfg.getString("gui.title", "&8Tracked Items")),
                     Math.clamp(cfg.getInt("gui.rows", 6), 2, 6),
@@ -80,19 +97,27 @@ public class PluginConfig {
                     cfg.getString("tracked-item-lore.none-text", "&7None"),
                     List.copyOf(cfg.getStringList("tracked-item-lore.lines")));
             Map<String, String> messages = new HashMap<>();
-            newMessages.options().copyDefaults(true);
             for (String key : newMessages.getKeys(false)) {
-                String value = newMessages.getString(key);
-                if (value != null) {
+                if (newMessages.get(key) instanceof String value) {
                     messages.put(key, value);
                 }
             }
-            settings = new Settings(
+            var meta = plugin.getDescription();
+            String authors = meta.getAuthors().isEmpty() ? "Unknown" : String.join(", ", meta.getAuthors());
+            List<String> about = newMessages.getStringList("about").stream()
+                    .map(line -> ColorUtil.legacy(line.replace("{prefix}", messages.getOrDefault("prefix", ""))
+                            .replace("{plugin}", meta.getName()).replace("{version}", meta.getVersion())
+                            .replace("{authors}", authors)))
+                    .toList();
+            Settings next = new Settings(
                     Math.max(1, cfg.getInt("settings.scan-interval", 30)),
                     cfg.getBoolean("settings.ignore-admins", true), gui,
-                    cfg.getString("broadcasts.death-drop",
-                            "&6&l[Tracked Items] &e{player} &7has died and dropped {item}"),
-                    Map.copyOf(messages));
+                    cfg.getBoolean("broadcasts.enabled", true) ? cfg.getString("broadcasts.death-drop",
+                            "&6&l[Tracked Items] &e{player} &7has died and dropped {item}") : null,
+                    Map.copyOf(messages), about);
+            saveChanges(configFile);
+            saveChanges(messagesFile);
+            settings = next;
             return true;
         } catch (IOException | InvalidConfigurationException | IllegalArgumentException ex) {
             plugin.getLogger().log(Level.SEVERE, "Failed to read TrackedItems settings", ex);
@@ -100,41 +125,76 @@ public class PluginConfig {
         }
     }
 
-    private YamlConfiguration readFile(String name) throws IOException, InvalidConfigurationException {
+    private LoadedFile readFile(String name) throws IOException, InvalidConfigurationException {
         File file = new File(plugin.getDataFolder(), name);
         if (!file.exists()) {
             plugin.saveResource(name, false);
         }
         YamlConfiguration yaml = new YamlConfiguration();
+        yaml.options().parseComments(true);
         yaml.load(file);
+        int version = name.equals("config.yml") ? yaml.getInt("config-version", 0) : CONFIG_VERSION;
+        boolean changed = false;
         InputStream resource = plugin.getResource(name);
         if (resource != null) {
             try (var reader = new InputStreamReader(resource, StandardCharsets.UTF_8)) {
                 YamlConfiguration defaults = new YamlConfiguration();
+                defaults.options().parseComments(true);
                 defaults.load(reader);
-                yaml.setDefaults(defaults);
+                if (name.equals("messages.yml") && OLD_RESET_PROMPT.equals(yaml.getString("reset-confirm"))
+                        && defaults.isString("reset-confirm")) {
+                    yaml.set("reset-confirm", defaults.getString("reset-confirm"));
+                    changed = true;
+                }
+                // Missing fields inherit both the value and the documentation in the jar.
+                for (String key : defaults.getKeys(true)) {
+                    if (yaml.contains(key)) {
+                        if (defaults.isConfigurationSection(key) && !yaml.isConfigurationSection(key)) {
+                            throw new InvalidConfigurationException(name + " expects a section at " + key);
+                        }
+                        continue;
+                    }
+                    if (defaults.isConfigurationSection(key)) {
+                        yaml.createSection(key);
+                    } else {
+                        yaml.set(key, defaults.get(key));
+                    }
+                    yaml.setComments(key, defaults.getComments(key));
+                    yaml.setInlineComments(key, defaults.getInlineComments(key));
+                    changed = true;
+                }
             }
         }
-        return yaml;
+        return new LoadedFile(file, yaml, version, changed);
     }
 
-    /** Preserve customized settings and only fill in missing defaults after a successful backup. */
-    private void upgradeConfigIfOutdated(YamlConfiguration cfg) throws IOException {
-        int version = cfg.getInt("config-version", 0);
-        if (version >= CONFIG_VERSION) {
+    /** Only replace a file after all settings have validated and the new file is complete. */
+    private void saveChanges(LoadedFile source) throws IOException {
+        int version = source.version();
+        if (!source.changed() && version >= CONFIG_VERSION) {
             return;
         }
-
-        File file = new File(plugin.getDataFolder(), "config.yml");
-        File backup = new File(plugin.getDataFolder(), "config-backup-v" + version + ".yml");
-        if (backup.exists()) {
-            backup = File.createTempFile("config-backup-v" + version + "-", ".yml", plugin.getDataFolder());
+        Path file = source.file().toPath();
+        if (version < CONFIG_VERSION) {
+            File backup = new File(plugin.getDataFolder(), "config-backup-v" + version + ".yml");
+            if (backup.exists()) {
+                backup = File.createTempFile("config-backup-v" + version + "-", ".yml", plugin.getDataFolder());
+            }
+            Files.copy(file, backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            source.yaml().set("config-version", CONFIG_VERSION);
+            plugin.getLogger().info("Previous settings saved in " + backup.getName());
         }
-        Files.copy(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        cfg.options().copyDefaults(true);
-        cfg.set("config-version", CONFIG_VERSION);
-        cfg.save(file);
-        plugin.getLogger().info("Upgraded config.yml. Previous settings saved in " + backup.getName());
+        Path temp = Files.createTempFile(file.getParent(), source.file().getName(), ".tmp");
+        try {
+            source.yaml().save(temp.toFile());
+            try {
+                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ex) {
+                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
     }
 
     private GuiItemSpec readItem(FileConfiguration cfg, String path, Material def) {
@@ -180,11 +240,17 @@ public class PluginConfig {
         return gui().filler();
     }
 
+    /** A disabled announcement still permits the ownership update. */
+    @Nullable
     public String getDeathBroadcast() {
         return settings.deathBroadcast();
     }
 
     // ---- messages ----
+
+    public void sendAbout(CommandSender sender) {
+        settings.about().forEach(sender::sendMessage);
+    }
 
     /** Resolves a message key, applying {prefix} and any extra pairs. */
     public String message(String key, String... replacements) {

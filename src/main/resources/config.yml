@@ -1,56 +1,56 @@
-# ============================================================================
-#  TrackedItems  -  configuration
+# TrackedItems  |  Server settings
 #
-#  Colour codes:  use the legacy ampersand format, e.g. &6 (gold), &l (bold).
-#  Anything described as a "format" supports the placeholders documented next
-#  to it. Restart the server or run /ti reload after editing this file.
-# ============================================================================
-
-# Internal version stamp -- do not edit. Lets the plugin auto-upgrade this file
-# when you install a newer build. Your old file is backed up first.
+# Start with gui.title, gui.rows and broadcasts.enabled.
+# Change command replies and /ti about in messages.yml.
+# Save both files, then run /ti reload. This closes open catalogs.
+#
+# Use spaces for indentation. Keep text in quotes, especially around & or #.
+# Color codes include &6 gold, &a green, &b aqua, &l bold and &r reset.
+# For a gold title, try changing the title below to "&6&lServer Relics".
+#
+# Leave this number alone. TrackedItems uses it when upgrading your settings.
 config-version: 2
 
+# Who can claim an item and how often inventories are checked
 settings:
-  # How often (in SECONDS) the plugin scans online players' inventories to:
-  #   * assign tracked numbers to newly obtained template items, and
-  #   * detect tracked items that changed owners.
-  # Events (pickup, clicks, drags, join) already cover most cases instantly;
-  # this periodic scan is just a safety net. Keep it reasonable so it is cheap.
+  # Check every online inventory this often, in seconds. Minimum 1.
+  # Pickups and most inventory actions already trigger a check. On Spigot,
+  # a direct grant from a crate plugin may wait until the next scan.
   scan-interval: 30
 
-  # If true, when a player WITH the trackeditems.admin permission obtains a
-  # marked template item it is ignored: no tracked number is assigned and no
-  # ownership is recorded for them. This keeps admins from accidentally
-  # "unlocking" templates while setting them up. (Default: true)
+  # true  = skip players with trackeditems.admin when assigning IDs or owners.
+  # false = let admins collect items too. A marked item in an admin's hand
+  #         can then get a number before it reaches the intended player.
   ignore-admins: true
 
-# ----------------------------------------------------------------------------
-#  GUI
-# ----------------------------------------------------------------------------
+# The catalog players open with /ti
 gui:
-  # Title of the chest GUI.
   title: "&8Tracked Items"
 
-  # Number of rows in the chest GUI (2-6). The LAST row is reserved for the
-  # navigation / info items; every other row shows tracked items.
+  # Use 2 to 6 rows. The bottom row holds the controls, leaving 9 items per
+  # remaining row. For example, 4 rows fit 27 items and 6 rows fit 45.
   rows: 6
 
-  # When there is no next/previous page:
-  #   true  -> the arrow is hidden (replaced by a filler pane).
-  #   false -> the arrow stays, and clicking it sends the no-next/no-previous
-  #            page message from messages.yml.
+  # true replaces unavailable arrows with the filler item.
+  # false keeps them visible and shows a message when a player clicks one.
   hide-arrows-when-unavailable: false
 
-  # Filler panes (the empty navigation-row background).
+  # Use item material names such as BOOK, COMPASS or SPECTRAL_ARROW.
+  # An invalid material falls back to the default for that control.
+  # Use name: " " for a blank label and lore: [] to remove the extra lines.
   filler:
     material: BLACK_STAINED_GLASS_PANE
-    # A single space = no visible name.
     name: " "
+    lore: []
 
-  # The info "book" in the middle of the last row.
+  # Leave all three slots at -1 for automatic placement.
+  # To place them yourself, count from slot 0 in the top left. Choose three
+  # different slots in the bottom row. Invalid or duplicate slots move automatically.
+  #   2 rows    9-17       3 rows   18-26       4 rows   27-35
+  #   5 rows   36-44       6 rows   45-53
+  # For a 6-row catalog, try previous 45, info 49 and next 53.
   info-item:
     material: BOOK
-    # Use a distinct slot index in the last row for each control, or -1 for auto.
     slot: -1
     name: "&b&lTracked &d&lItems"
     lore:
@@ -58,7 +58,6 @@ gui:
       - "&7Track the owner of these items"
       - "&7and take it for yourself!"
 
-  # The "next page" arrow (auto slot = info slot + 1, i.e. to the right).
   next-page:
     material: ARROW
     slot: -1
@@ -66,32 +65,26 @@ gui:
     lore:
       - "&7View the next page of tracked items."
 
-  # The "previous page" arrow (auto slot = info slot - 1, i.e. to the left).
   previous-page:
     material: ARROW
     slot: -1
-    name: "&e&l<-Previous Page"
+    name: "&e&l<- Previous Page"
     lore:
       - "&7View the previous page of tracked items."
 
-# ----------------------------------------------------------------------------
-#  Tracked item GUI lore
-#
-#  These lines are appended to each tracked item's lore INSIDE THE GUI ONLY.
-#  They are never added to the real item in a player's inventory.
-#
-#  Placeholders:
-#    {id}             - the tracked item number
-#    {original_owner} - name of the player who first unlocked it
-#    {original_time}  - time since it was first unlocked  (e.g. 3d ago)
-#    {current_owner}  - the current owner, already coloured, or the none-text
-#    {current_time}   - time since the current owner obtained it
-#
-#  When there is no current owner, {current_owner} becomes none-text and the
-#  {current_time} line is omitted automatically.
-# ----------------------------------------------------------------------------
+# Extra lines shown when a player hovers over an item in the catalog.
+# The real item keeps its original lore. Set lines: [] to hide this block.
 tracked-item-lore:
+  # Shown in place of the owner after the item drops.
   none-text: "&7None"
+
+  # {id}             Unique number, without the # sign
+  # {original_owner} First player to claim the item
+  # {original_time}  Time since that first claim, such as 3d ago
+  # {current_owner}  Current player in green, or the none-text above
+  # {current_time}   Time since the current owner received it
+  # Keep {current_time} on its own line. That entire line disappears
+  # while the item has no owner. An empty string adds a blank line.
   lines:
     - ""
     - "&8&m●                                                         ●"
@@ -103,13 +96,11 @@ tracked-item-lore:
     - "&8&m●                                                         ●"
     - ""
 
-# ----------------------------------------------------------------------------
-#  Broadcasts
-# ----------------------------------------------------------------------------
+# Chat announcements when a player dies and drops a tracked item
 broadcasts:
-  # Sent (with a blank line above and below) when a player dies and a tracked
-  # item ACTUALLY drops. If keepInventory / soulbound / another plugin keeps
-  # the item, nothing is broadcast.
-  #   {player} - the player's name
-  #   {item}   - the tracked item name (incl. the #number), hoverable in chat
+  # Set to false for silent drops. Ownership still updates.
+  enabled: true
+
+  # {player} is the player who died. Use {item} once for the hoverable name.
+  # Example: "&e{player} &7lost {item}&7!"
   death-drop: "&6&l[Tracked Items] &e{player} &7has died and dropped {item}"

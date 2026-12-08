@@ -206,6 +206,7 @@ public class TrackingManager {
         for (ItemStack kept : plugin.getPlatform().keptItems(event)) {
             excluded.add(keys.getId(kept));
         }
+        String announcement = config.getDeathBroadcast();
         boolean changed = false;
         for (ItemStack drop : drops) {
             Integer id = keys.getId(drop);
@@ -222,7 +223,9 @@ public class TrackingManager {
                     changed = true;
                 }
             }
-            broadcastDeathDrop(event.getEntity(), drop);
+            if (announcement != null) {
+                broadcastDeathDrop(event.getEntity(), drop, announcement);
+            }
         }
 
         if (changed) {
@@ -230,8 +233,7 @@ public class TrackingManager {
         }
     }
 
-    private void broadcastDeathDrop(Player player, ItemStack item) {
-        String fmt = config.getDeathBroadcast();
+    private void broadcastDeathDrop(Player player, ItemStack item, String fmt) {
         String playerName = player.getName();
 
         if (plugin.getTasks().isFolia()) {

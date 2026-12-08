@@ -1,48 +1,63 @@
-# ============================================================================
-#  TrackedItems  -  messages
+# TrackedItems  |  Chat messages
 #
-#  Player-facing chat messages. Supports & colour codes. The {prefix}
-#  placeholder is available in every message and resolves to the value below.
-# ============================================================================
-
-# Prefix prepended where {prefix} is used.
+# Edit the quoted text, keep the keys on the left, then run /ti reload.
+# Use & colors just like config.yml. Remove {prefix} from any line to hide
+# the tag on that line, or set prefix: "" to hide it everywhere in this file.
+# The catalog and death announcements live in config.yml.
 prefix: "&6&l[Tracked Items] &r"
 
-# Permission / usage errors
+# General replies
 no-permission: "{prefix}&cYou don't have permission to do that."
 players-only: "{prefix}&cOnly players can use this command."
-empty-hand: "{prefix}&cYou must be holding an item to do that."
-unknown-command: "{prefix}&cUnknown sub-command. Try &e/ti about&c."
+empty-hand: "{prefix}&cHold an item in your main hand first."
+unknown-command: "{prefix}&cUnknown command. Try &e/ti about&c."
 
 # /ti mark
-marked: "{prefix}&aThat item is now a tracked template. The next non-admin to obtain it will receive a tracked number."
-marked-stack: "{prefix}&aMarked the stack as templates. Split it into single items to assign unique numbers."
-already-marked: "{prefix}&eThat item is already a tracked template."
-already-tracked: "{prefix}&eThat item is already a tracked item (#{id}); it cannot be re-marked."
+# {id} is the item's number, without the # sign.
+marked: "{prefix}&aTemplate marked. The first eligible player to collect it will receive a tracked number."
+marked-stack: "{prefix}&aStack marked. Split it into single items to give each one a unique number."
+already-marked: "{prefix}&eThis item is already a template."
+already-tracked: "{prefix}&eThis item already has a number (#{id})."
 
 # /ti unmark
-unmarked: "{prefix}&aRemoved all tracked data from the item in your hand."
-not-tracked: "{prefix}&eThat item has no tracked template or tracked data to remove."
+unmarked: "{prefix}&aRemoved tracking from the item in your hand."
+not-tracked: "{prefix}&eThe item in your hand isn't marked or tracked."
 
 # /ti remove <player> <id>
-remove-usage: '&fUsage: &a/ti remove <player> <id>&f. Use &a-&f as the player for an unowned item.'
-remove-invalid-id: "{prefix}&cThe tracked item id must be a number (e.g. &e/ti remove Steve 12&c)."
-remove-not-found: "{prefix}&cNo tracked item with id &e#{id} &cwas found."
-remove-owner-mismatch: "{prefix}&cItem &e#{id} &cdoes not belong to &e{player}&c. Use tab completion to check its current owner."
-removed-unowned: "{prefix}&aRemoved unowned tracked item &e#{id} &7({name}&7)&a."
-removed: "{prefix}&aRemoved tracked item &e#{id} &7({name}&7)&a, last owned by &e{player}&a."
+# {id} is the number. {player} is the name supplied to the command.
+# {name} is the original item name and is available after a successful removal.
+remove-usage: "{prefix}&eUse /ti remove <player> <id>&7. For an unowned item, use &e/ti remove - 12&7."
+remove-invalid-id: "{prefix}&cEnter an item number, for example &e/ti remove Steve 12&c."
+remove-not-found: "{prefix}&cNo tracked item has the number &e#{id}&c."
+remove-owner-mismatch: "{prefix}&cItem &e#{id} &cdoesn't belong to &e{player}&c. Press Tab to check the current owner."
+removed-unowned: "{prefix}&aRemoved unowned item &e#{id} &7({name}&7)&a."
+removed: "{prefix}&aRemoved &e#{id} &7({name}&7)&a, last owned by &e{player}&a."
 
 # /ti reset
-reset-confirm: '&fAre you sure you want to reset &nall&r &ftracked items? Type "&aconfirm&f" to confirm.'
-reset-done: "{prefix}&aReset complete — removed &e{count} &atracked item(s). Previous numbers are retired."
+# {count} is the number of records affected. Keep the full command in the prompt.
+reset-confirm: "{prefix}&cClear all {count} records? Run &e/ti reset confirm &cto continue."
+reset-done: "{prefix}&aRemoved &e{count} &atracked item(s). Their numbers stay retired."
 
 # /ti reload
-reloaded: "{prefix}&aConfiguration and messages reloaded."
-reload-failed: "{prefix}&cReload failed. Previous settings are still active. Check the server log."
+reloaded: "{prefix}&aReloaded config.yml and messages.yml."
+reload-failed: "{prefix}&cReload failed. Your previous settings are still active. Check the server log."
 
-# GUI navigation (only used when gui.hide-arrows-when-unavailable is false)
-no-next-page: "{prefix}&cThere is no next page."
-no-previous-page: "{prefix}&cThere is no previous page."
+# Shown when a player clicks an unavailable arrow. To hide those arrows,
+# set gui.hide-arrows-when-unavailable to true in config.yml.
+no-next-page: "{prefix}&cYou're on the last page."
+no-previous-page: "{prefix}&cYou're on the first page."
 
-# Shown if a player without trackeditems.use somehow runs the open command.
-gui-opened: "{prefix}&7Opening the tracked items catalog..."
+# /ti about
+# Each list entry is a chat line. Reorder or remove lines as needed.
+# {plugin}, {version} and {authors} come from the installed JAR.
+# This only changes the help text. Permissions still control command access.
+about:
+  - "&6&l{plugin} &7v{version} &8by &e{authors}"
+  - "&e/ti &7Open the item catalog."
+  - "&e/ti about &7Show this help."
+  - "&6&lAdmin commands"
+  - "&e/ti mark &7Mark the item in your hand as a template."
+  - "&e/ti unmark &7Clear the template or tracking record."
+  - "&e/ti remove <player> <id> &7Remove one record. Use - for an unowned item."
+  - "&e/ti reset &7Review the number of records before clearing them."
+  - "&e/ti reload &7Reload settings and messages."
