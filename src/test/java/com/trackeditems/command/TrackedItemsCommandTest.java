@@ -36,6 +36,8 @@ class TrackedItemsCommandTest {
         when(data.get(12)).thenReturn(owned);
         when(data.get(13)).thenReturn(dropped);
         when(data.getAllSorted()).thenReturn(List.of(owned, dropped));
+        when(tracking.removeTracked(12, owned.getOwnership())).thenReturn(owned);
+        when(tracking.removeTracked(13, dropped.getOwnership())).thenReturn(dropped);
     }
 
     @Test
@@ -56,7 +58,9 @@ class TrackedItemsCommandTest {
     @Test
     void acceptsMixedCaseCurrentOwnerAndHashPrefix() {
         remove("sTeVe", "#12");
-        verify(tracking).removeTracked(12);
+        var owner = data.get(12).getOwnership();
+        verify(tracking).removeTracked(12, owner);
+        verify(config).send(sender, "removed", "{id}", "12", "{name}", "Diamond", "{player}", "Steve");
     }
 
     @Test
@@ -66,7 +70,8 @@ class TrackedItemsCommandTest {
         remove("-", "12");
         verifyNoInteractions(tracking);
         remove("-", "13");
-        verify(tracking).removeTracked(13);
+        var owner = data.get(13).getOwnership();
+        verify(tracking).removeTracked(13, owner);
     }
 
     @Test

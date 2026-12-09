@@ -58,9 +58,18 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command,
                              @NotNull String label, @NotNull String[] args) {
+        if (sender instanceof Player player) {
+            plugin.getTasks().runFor(player, () -> execute(player, args));
+        } else {
+            execute(sender, args);
+        }
+        return true;
+    }
+
+    private void execute(CommandSender sender, String[] args) {
         if (args.length == 0) {
             openGui(sender);
-            return true;
+            return;
         }
 
         switch (args[0].toLowerCase(Locale.ROOT)) {
@@ -72,7 +81,6 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             case "about" -> doAbout(sender);
             default -> config.send(sender, "unknown-command");
         }
-        return true;
     }
 
     private void openGui(CommandSender sender) {
@@ -192,21 +200,22 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             config.send(sender, "remove-not-found", "{id}", String.valueOf(id));
             return;
         }
-        if (!args[1].equalsIgnoreCase(ownerArgument(record))) {
+        TrackedItem.Ownership owner = record.getOwnership();
+        if (!args[1].equalsIgnoreCase(ownerArgument(owner))
+                || tracking.removeTracked(id, owner) == null) {
             config.send(sender, "remove-owner-mismatch", "{id}", String.valueOf(id),
                     "{player}", args[1]);
             return;
         }
 
-        tracking.removeTracked(id);
         String name = record.getLastName();
         if (name == null || name.isEmpty()) {
             name = "Tracked Item";
         }
-        config.send(sender, record.hasCurrentOwner() ? "removed" : "removed-unowned",
+        config.send(sender, owner.uuid() != null ? "removed" : "removed-unowned",
                 "{id}", String.valueOf(id),
                 "{name}", name,
-                "{player}", ownerArgument(record));
+                "{player}", ownerArgument(owner));
     }
 
     private void doReset(CommandSender sender, String[] args) {
@@ -282,15 +291,14 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
     }
 
     // A dash can't be a Minecraft username. Use it for dropped items.
-    private String ownerArgument(TrackedItem record) {
-        return record.hasCurrentOwner() && record.getCurrentOwnerName() != null
-                ? record.getCurrentOwnerName() : UNOWNED;
+    private String ownerArgument(TrackedItem.Ownership owner) {
+        return owner.uuid() != null && owner.name() != null ? owner.name() : UNOWNED;
     }
 
     private List<String> currentOwnerNames() {
         LinkedHashSet<String> names = new LinkedHashSet<>();
         for (TrackedItem record : data.getAllSorted()) {
-            names.add(ownerArgument(record));
+            names.add(ownerArgument(record.getOwnership()));
         }
         return new ArrayList<>(names);
     }
@@ -298,7 +306,7 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
     private List<String> trackedIdsOwnedBy(String playerName) {
         List<String> ids = new ArrayList<>();
         for (TrackedItem record : data.getAllSorted()) {
-            if (playerName.equalsIgnoreCase(ownerArgument(record))) {
+            if (playerName.equalsIgnoreCase(ownerArgument(record.getOwnership()))) {
                 ids.add(String.valueOf(record.getId()));
             }
         }
