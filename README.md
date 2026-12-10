@@ -1,10 +1,33 @@
 # TrackedItems
 
-A polished **Paper 1.21.11** (Java 21) plugin that turns chosen items into a
-**tracked item catalog**. Admins *mark* items as templates; the first time a
-non-admin obtains a marked item it is assigned a **unique tracked number**,
-prefixed onto its name, and listed in a paginated catalog GUI that shows who
-originally unlocked it and who currently owns it.
+TrackedItems gives each marked item a unique number and lists it in a
+paginated catalog. Players can open `/ti` to see who first obtained an item
+and who owns it now.
+
+## Server support
+
+Use the same JAR on **Spigot, Paper, Purpur, and Folia**. All four were tested
+on **Minecraft 1.21.11 with Java 21**. Put the JAR in `plugins/` and restart
+the server. No extra plugins are required.
+
+| Server | What to expect |
+| --- | --- |
+| Spigot | Pickups and inventory actions trigger tracking. Items placed directly into a slot by another plugin may wait until the next scan (30 seconds by default). Death messages show a text tooltip with the item name, visible enchantments, and lore. |
+| Paper and Purpur | Slot changes also trigger tracking. Death messages use the native item preview, and the plugin checks the server's list of items kept on death. |
+| Folia | The same Paper features work across regions. Each player's region handles inventory changes and catalog updates. Cleanup in other regions can take another tick. |
+
+### Moving a catalog from Paper to Spigot
+
+1. Stop the server and back up `plugins/TrackedItems/`, including `data.yml`.
+2. If you used the older Paper-only JAR, install the new JAR on Paper first.
+   Start the server, wait for TrackedItems to load, then shut it down normally.
+   This saves a Spigot-readable preview alongside each original Paper snapshot.
+3. Copy the updated plugin folder and JAR to Spigot on the same Minecraft
+   version. Start the server and check the names, lore, and owners in `/ti`.
+
+If you skip the conversion, Spigot keeps the old numbers and ownership records
+but displays a paper icon for previews it cannot read. You can still run the
+catalog through the new JAR on Paper to convert those previews.
 
 ---
 
@@ -24,9 +47,9 @@ originally unlocked it and who currently owns it.
 4. The plugin checks ownership on inventory changes, pickups, container closes,
    login, and periodic scans. Multiple events in one tick share a player scan
    and catalog changes are saved in batches.
-5. If a player dies and a tracked item **actually drops**, a broadcast announces
-   it with a **hoverable** item preview. If keepInventory / soulbound / another
-   plugin keeps the item, nothing is broadcast.
+5. A death broadcast includes a hoverable preview for each tracked drop.
+   The plugin skips deaths with `keepInventory` and items removed from the
+   event's drop list.
 
 ---
 
@@ -74,7 +97,7 @@ Keep `data.yml` with the server backups. If the plugin cannot load this file
 or finds invalid record IDs or owner UUIDs, it stops loading to protect the
 catalog. Correct the file or restore a backup before restarting.
 
-Key settings:
+The default scan settings are shown below.
 
 ```yaml
 settings:
@@ -86,8 +109,10 @@ settings:
 
 ## Building
 
-This project ships a self-contained Gradle wrapper (`gradlew.bat`) that
-downloads Gradle 8.14.3 on first use. Requires **JDK 21**.
+Use **JDK 21**. The Gradle wrapper downloads Gradle 8.14.3 on first use.
+Shared code and tests compile against Spigot. The build compiles the
+Paper-specific classes in `src/paper/java` separately and includes them in
+the same JAR.
 
 ```bat
 gradlew.bat build
@@ -98,8 +123,6 @@ The build runs the regression tests and writes the plugin to
 ```
 build/libs/TrackedItems-1.0.0.jar
 ```
-
-Drop that jar into your server's `plugins/` folder and restart.
 
 ---
 
@@ -117,3 +140,7 @@ Drop that jar into your server's `plugins/` folder and restart.
 8. Hover the item name in the broadcast to confirm the item preview.
 9. Edit `config.yml`/`messages.yml` and run `/ti reload` to confirm a clean
    reload.
+10. On Folia, have two players in distant regions receive marked items at
+    the same time. Check that the numbers differ, then remove one item from
+    the other region with `/ti remove <owner> <id>`. Confirm that only the
+    selected item loses its prefix and that the other survives a restart.
