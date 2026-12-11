@@ -90,13 +90,13 @@ tracked-item-lore:
   none-text: "&7None"
   lines:
     - ""
-    - "&m●                                                         ●"
-    - "&7&lTracked Item #{id}"
+    - "&8&m●                                                         ●"
+    - "&6&lTracked Item #{id}"
     - "&6Original Owner: &a{original_owner}"
-    - "&7  {original_time}"
+    - "&7  ({original_time})"
     - "&6Current Owner: {current_owner}"
-    - "&7  {current_time}"
-    - "&m●                                                         ●"
+    - "&7  ({current_time})"
+    - "&8&m●                                                         ●"
     - ""
 
 # ----------------------------------------------------------------------------
