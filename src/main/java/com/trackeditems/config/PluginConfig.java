@@ -5,10 +5,16 @@ import com.trackeditems.util.ColorUtil;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.logging.Level;
 
@@ -33,6 +39,9 @@ public class PluginConfig {
             this.lore = lore;
         }
     }
+
+    /** Bump this whenever the bundled config.yml defaults change in a way users should get. */
+    private static final int CONFIG_VERSION = 2;
 
     private final TrackedItemsPlugin plugin;
 
@@ -66,17 +75,18 @@ public class PluginConfig {
     }
 
     /** (Re)reads config.yml and messages.yml from disk and caches values. */
-    public void reload() {
-        plugin.saveDefaultConfig();
-        plugin.reloadConfig();
-        FileConfiguration cfg = plugin.getConfig();
-
-        // messages.yml (saved from resources on first run)
-        File messagesFile = new File(plugin.getDataFolder(), "messages.yml");
-        if (!messagesFile.exists()) {
-            plugin.saveResource("messages.yml", false);
+    public boolean reload() {
+        YamlConfiguration cfg;
+        try {
+            // Parse both files before changing the live settings or making a backup.
+            cfg = readFile("config.yml");
+            YamlConfiguration newMessages = readFile("messages.yml");
+            upgradeConfigIfOutdated(cfg);
+            this.messages = newMessages;
+        } catch (IOException | InvalidConfigurationException | IllegalArgumentException ex) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to read TrackedItems settings", ex);
+            return false;
         }
-        this.messages = YamlConfiguration.loadConfiguration(messagesFile);
 
         // --- settings ---
         this.scanIntervalSeconds = Math.max(1, cfg.getInt("settings.scan-interval", 30));
@@ -101,17 +111,50 @@ public class PluginConfig {
                 "&6&l[Tracked Items] &e{player} &7has died and dropped {item}");
 
         // --- messages ---
-        this.messagePrefix = messages.getString("prefix", "");
+        String prefix = messages.getString("prefix");
+        this.messagePrefix = prefix == null ? "" : prefix;
+        return true;
+    }
+
+    private YamlConfiguration readFile(String name) throws IOException, InvalidConfigurationException {
+        File file = new File(plugin.getDataFolder(), name);
+        if (!file.exists()) {
+            plugin.saveResource(name, false);
+        }
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.load(file);
+        InputStream resource = plugin.getResource(name);
+        if (resource != null) {
+            try (var reader = new InputStreamReader(resource, StandardCharsets.UTF_8)) {
+                YamlConfiguration defaults = new YamlConfiguration();
+                defaults.load(reader);
+                yaml.setDefaults(defaults);
+            }
+        }
+        return yaml;
+    }
+
+    /** Preserve customized settings and only fill in missing defaults after a successful backup. */
+    private void upgradeConfigIfOutdated(YamlConfiguration cfg) throws IOException {
+        int version = cfg.getInt("config-version", 0);
+        if (version >= CONFIG_VERSION) {
+            return;
+        }
+
+        File file = new File(plugin.getDataFolder(), "config.yml");
+        File backup = new File(plugin.getDataFolder(), "config-backup-v" + version + ".yml");
+        if (backup.exists()) {
+            backup = File.createTempFile("config-backup-v" + version + "-", ".yml", plugin.getDataFolder());
+        }
+        Files.copy(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        cfg.options().copyDefaults(true);
+        cfg.set("config-version", CONFIG_VERSION);
+        cfg.save(file);
+        plugin.getLogger().info("Upgraded config.yml. Previous settings saved in " + backup.getName());
     }
 
     private int clampRows(int rows) {
-        if (rows < 1) {
-            return 1;
-        }
-        if (rows > 6) {
-            return 6;
-        }
-        return rows;
+        return Math.clamp(rows, 2, 6);
     }
 
     private GuiItemSpec readItem(FileConfiguration cfg, String path, Material def) {
@@ -126,8 +169,8 @@ public class PluginConfig {
         if (name == null || name.isEmpty()) {
             return def;
         }
-        Material material = Material.matchMaterial(name.trim().toUpperCase());
-        if (material == null) {
+        Material material = Material.matchMaterial(name.trim());
+        if (material == null || material.isAir() || !material.isItem()) {
             plugin.getLogger().log(Level.WARNING,
                     "Unknown material '" + name + "' in config.yml; using " + def + " instead.");
             return def;
@@ -189,7 +232,12 @@ public class PluginConfig {
 
     /** Resolves a message key into a component, applying {prefix} and any extra pairs. */
     public Component message(String key, String... replacements) {
-        String raw = messages.getString(key, key);
+        // Single-arg getString consults the bundled defaults; only truly unknown
+        // keys fall back to showing the key itself.
+        String raw = messages.getString(key);
+        if (raw == null) {
+            raw = key;
+        }
         raw = raw.replace("{prefix}", messagePrefix == null ? "" : messagePrefix);
         for (int i = 0; i + 1 < replacements.length; i += 2) {
             raw = raw.replace(replacements[i], replacements[i + 1]);

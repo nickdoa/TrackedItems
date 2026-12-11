@@ -27,7 +27,9 @@ public final class TrackedItemsPlugin extends JavaPlugin {
     public void onEnable() {
         // Config + messages (also saves defaults from resources).
         this.pluginConfig = new PluginConfig(this);
-        this.pluginConfig.reload();
+        if (!pluginConfig.reload()) {
+            throw new IllegalStateException("Could not load the TrackedItems configuration.");
+        }
 
         // Hidden-tag keys and persistent data.
         this.itemKeys = new ItemKeys(this);

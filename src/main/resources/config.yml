@@ -6,6 +6,10 @@
 #  to it. Restart the server or run /ti reload after editing this file.
 # ============================================================================
 
+# Internal version stamp -- do not edit. Lets the plugin auto-upgrade this file
+# when you install a newer build. Your old file is backed up first.
+config-version: 2
+
 settings:
   # How often (in SECONDS) the plugin scans online players' inventories to:
   #   * assign tracked numbers to newly obtained template items, and
@@ -27,7 +31,7 @@ gui:
   # Title of the chest GUI.
   title: "&8Tracked Items"
 
-  # Number of rows in the chest GUI (1-6). The LAST row is reserved for the
+  # Number of rows in the chest GUI (2-6). The LAST row is reserved for the
   # navigation / info items; every other row shows tracked items.
   rows: 6
 
@@ -46,7 +50,7 @@ gui:
   # The info "book" in the middle of the last row.
   info-item:
     material: BOOK
-    # Slot index, or -1 for "auto" (middle of the last row).
+    # Use a distinct slot index in the last row for each control, or -1 for auto.
     slot: -1
     name: "&b&lTracked &d&lItems"
     lore:

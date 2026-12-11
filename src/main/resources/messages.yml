@@ -25,6 +25,7 @@ not-tracked: "{prefix}&eThat item has no tracked template or tracked data to rem
 
 # /ti reload
 reloaded: "{prefix}&aConfiguration and messages reloaded."
+reload-failed: "{prefix}&cReload failed. Previous settings are still active. Check the server log."
 
 # GUI navigation (only used when gui.hide-arrows-when-unavailable is false)
 no-next-page: "{prefix}&cThere is no next page."
