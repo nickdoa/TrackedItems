@@ -69,7 +69,7 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         if (dataManager != null) {
             dataManager.save();
         }
-        getLogger().info("TrackedItems disabled; data saved.");
+        getLogger().info("TrackedItems disabled.");
     }
 
     public PluginConfig getPluginConfig() {
