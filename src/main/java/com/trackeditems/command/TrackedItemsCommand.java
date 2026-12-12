@@ -115,7 +115,7 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
         hand.setItemMeta(meta);
         player.getInventory().setItemInMainHand(hand);
 
-        config.send(sender, "marked");
+        config.send(sender, hand.getAmount() > 1 ? "marked-stack" : "marked");
     }
 
     private void doUnmark(CommandSender sender) {

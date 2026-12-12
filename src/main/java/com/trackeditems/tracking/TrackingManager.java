@@ -17,7 +17,10 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * The heart of the plugin: assigns tracked numbers to template items the moment
@@ -34,6 +37,7 @@ public class TrackingManager {
     private final PluginConfig config;
     private final DataManager data;
     private final ItemKeys keys;
+    private final Set<UUID> pendingScans = new HashSet<>();
 
     @Nullable
     private BukkitTask scanTask;
@@ -72,7 +76,17 @@ public class TrackingManager {
 
     /** Schedules a one-tick-later scan of a single player (used by events). */
     public void scheduleProcess(Player player) {
-        Bukkit.getScheduler().runTask(plugin, () -> processPlayer(player));
+        UUID id = player.getUniqueId();
+        if (!plugin.isEnabled() || !pendingScans.add(id)) {
+            return;
+        }
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            pendingScans.remove(id);
+            Player online = Bukkit.getPlayer(id);
+            if (online != null) {
+                processPlayer(online);
+            }
+        });
     }
 
     // ------------------------------------------------------------------
@@ -99,9 +113,11 @@ public class TrackingManager {
             if (item == null) {
                 continue;
             }
-            if (keys.hasId(item)) {
-                changed |= updateOwnership(player, item);
-            } else if (keys.isTemplate(item)) {
+            Integer id = keys.getId(item);
+            if (id != null) {
+                changed |= updateOwnership(player, id);
+            } else if (item.getAmount() == 1 && keys.isTemplate(item)) {
+                // A stack would copy the same ID onto both halves when split.
                 ItemStack assigned = assignNew(player, item);
                 if (assigned != null) {
                     inv.setItem(i, assigned);
@@ -111,7 +127,7 @@ public class TrackingManager {
         }
 
         if (changed) {
-            data.save();
+            data.requestSave();
         }
     }
 
@@ -145,7 +161,8 @@ public class TrackingManager {
 
         Component base = meta.hasDisplayName() ? meta.displayName() : result.effectiveName();
         Component prefix = ColorUtil.legacy("&6&l[#" + id + "] ");
-        meta.displayName(prefix.append(base).decoration(TextDecoration.ITALIC, false));
+        meta.displayName(Component.empty().decoration(TextDecoration.ITALIC, false)
+                .append(prefix).append(base));
         result.setItemMeta(meta);
 
         long now = System.currentTimeMillis();
@@ -167,31 +184,12 @@ public class TrackingManager {
      *
      * @return true if the record changed (and needs saving)
      */
-    private boolean updateOwnership(Player player, ItemStack item) {
-        Integer id = keys.getId(item);
-        if (id == null) {
-            return false;
-        }
-
+    private boolean updateOwnership(Player player, int id) {
         TrackedItem record = data.get(id);
-        long now = System.currentTimeMillis();
-
         if (record == null) {
-            // The item carries an id but we have no record (e.g. data loss). Rebuild it.
-            ItemStack snapshot = item.clone();
-            snapshot.setAmount(1);
-            ItemMeta sm = snapshot.getItemMeta();
-            if (sm != null) {
-                keys.clearAll(sm);
-                snapshot.setItemMeta(sm);
-            }
-            String name = ColorUtil.toLegacy(item.effectiveName());
-            record = new TrackedItem(id,
-                    player.getUniqueId(), player.getName(), now,
-                    player.getUniqueId(), player.getName(), now,
-                    TrackedItem.encodeSnapshot(snapshot), name);
-            data.put(record);
-            return true;
+            // The item carries an id we no longer track (removed via /ti remove or
+            // cleared via /ti reset). Leave it alone; it just won't show in the catalog.
+            return false;
         }
 
         boolean changed = false;

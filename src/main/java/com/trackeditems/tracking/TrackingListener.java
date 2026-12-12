@@ -2,6 +2,7 @@ package com.trackeditems.tracking;
 
 import com.trackeditems.gui.TrackedItemsHolder;
 import com.trackeditems.util.ItemKeys;
+import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -34,7 +35,7 @@ public class TrackingListener implements Listener {
         tracking.scheduleProcess(event.getPlayer());
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPickup(EntityPickupItemEvent event) {
         if (!(event.getEntity() instanceof Player player)) {
             return;
@@ -44,13 +45,21 @@ public class TrackingListener implements Listener {
         }
     }
 
+    // Covers direct inventory grants from crates, commands and other plugins.
     @EventHandler
+    public void onSlotChange(PlayerInventorySlotChangeEvent event) {
+        if (keys.isManaged(event.getNewItemStack())) {
+            tracking.scheduleProcess(event.getPlayer());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
         // Our own catalog GUI is read-only and handled by GuiListener.
-        if (event.getView().getTopInventory().getHolder() instanceof TrackedItemsHolder) {
+        if (event.getView().getTopInventory().getHolder(false) instanceof TrackedItemsHolder) {
             return;
         }
         if (keys.isManaged(event.getCurrentItem()) || keys.isManaged(event.getCursor())) {
@@ -58,12 +67,12 @@ public class TrackingListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDrag(InventoryDragEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-        if (event.getView().getTopInventory().getHolder() instanceof TrackedItemsHolder) {
+        if (event.getView().getTopInventory().getHolder(false) instanceof TrackedItemsHolder) {
             return;
         }
         if (keys.isManaged(event.getOldCursor())) {
@@ -76,7 +85,7 @@ public class TrackingListener implements Listener {
         if (!(event.getPlayer() instanceof Player player)) {
             return;
         }
-        if (event.getView().getTopInventory().getHolder() instanceof TrackedItemsHolder) {
+        if (event.getView().getTopInventory().getHolder(false) instanceof TrackedItemsHolder) {
             return;
         }
         // After interacting with a container, re-scan in case a tracked item changed hands.

@@ -16,6 +16,7 @@ unknown-command: "{prefix}&cUnknown sub-command. Try &e/ti about&c."
 
 # /ti mark
 marked: "{prefix}&aThat item is now a tracked template. The next non-admin to obtain it will receive a tracked number."
+marked-stack: "{prefix}&aMarked the stack as templates. Split it into single items to assign unique numbers."
 already-marked: "{prefix}&eThat item is already a tracked template."
 already-tracked: "{prefix}&eThat item is already a tracked item (#{id}); it cannot be re-marked."
 

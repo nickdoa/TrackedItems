@@ -38,9 +38,7 @@ public final class ItemKeys {
         if (isEmpty(item)) {
             return false;
         }
-        ItemMeta meta = item.getItemMeta();
-        return meta != null
-                && meta.getPersistentDataContainer().has(templateKey, PersistentDataType.BYTE);
+        return item.getPersistentDataContainer().has(templateKey, PersistentDataType.BYTE);
     }
 
     /** True if the item has already been assigned a tracked id. */
@@ -48,9 +46,7 @@ public final class ItemKeys {
         if (isEmpty(item)) {
             return false;
         }
-        ItemMeta meta = item.getItemMeta();
-        return meta != null
-                && meta.getPersistentDataContainer().has(idKey, PersistentDataType.INTEGER);
+        return item.getPersistentDataContainer().has(idKey, PersistentDataType.INTEGER);
     }
 
     /** Returns the assigned tracked id, or {@code null} if none. */
@@ -59,16 +55,17 @@ public final class ItemKeys {
         if (isEmpty(item)) {
             return null;
         }
-        ItemMeta meta = item.getItemMeta();
-        if (meta == null) {
-            return null;
-        }
-        return meta.getPersistentDataContainer().get(idKey, PersistentDataType.INTEGER);
+        var tags = item.getPersistentDataContainer();
+        return tags.has(idKey, PersistentDataType.INTEGER) ? tags.get(idKey, PersistentDataType.INTEGER) : null;
     }
 
     /** True if the item is either a template or already tracked. */
     public boolean isManaged(@Nullable ItemStack item) {
-        return isTemplate(item) || hasId(item);
+        if (isEmpty(item)) {
+            return false;
+        }
+        var tags = item.getPersistentDataContainer();
+        return tags.has(templateKey, PersistentDataType.BYTE) || tags.has(idKey, PersistentDataType.INTEGER);
     }
 
     /** Writes the template tag onto the given meta. */
@@ -78,6 +75,7 @@ public final class ItemKeys {
 
     /** Writes the tracked id onto the given meta. */
     public void setId(ItemMeta meta, int id) {
+        meta.getPersistentDataContainer().remove(templateKey);
         meta.getPersistentDataContainer().set(idKey, PersistentDataType.INTEGER, id);
     }
 
