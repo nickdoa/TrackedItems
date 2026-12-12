@@ -219,27 +219,33 @@ public class TrackingManager {
     /** Handles a death: broadcasts for any tracked item that actually drops. */
     public void handleDeath(PlayerDeathEvent event) {
         List<ItemStack> drops = event.getDrops();
-        if (drops.isEmpty()) {
-            return; // keepInventory or everything kept -> nothing dropped, no broadcast
+        if (event.isCancelled() || event.getKeepInventory() || drops.isEmpty()) {
+            return;
         }
 
+        Set<Integer> excluded = new HashSet<>();
+        for (ItemStack kept : event.getItemsToKeep()) {
+            excluded.add(keys.getId(kept));
+        }
         boolean changed = false;
         for (ItemStack drop : drops) {
-            if (!keys.hasId(drop)) {
+            Integer id = keys.getId(drop);
+            if (id == null || !excluded.add(id)) {
+                continue;
+            }
+            TrackedItem record = data.get(id);
+            if (record == null) {
                 continue;
             }
             broadcastDeathDrop(event.getEntity(), drop);
-
-            Integer id = keys.getId(drop);
-            TrackedItem record = id == null ? null : data.get(id);
-            if (record != null && record.hasCurrentOwner()) {
+            if (record.hasCurrentOwner()) {
                 record.clearCurrentOwner();
                 changed = true;
             }
         }
 
         if (changed) {
-            data.save();
+            data.requestSave();
         }
     }
 
@@ -269,9 +275,6 @@ public class TrackingManager {
 
     /** Called when a tracked item is dropped by a player (no longer owned). */
     public void handleManualDrop(ItemStack item) {
-        if (!keys.hasId(item)) {
-            return;
-        }
         Integer id = keys.getId(item);
         if (id == null) {
             return;
@@ -279,7 +282,7 @@ public class TrackingManager {
         TrackedItem record = data.get(id);
         if (record != null && record.hasCurrentOwner()) {
             record.clearCurrentOwner();
-            data.save();
+            data.requestSave();
         }
     }
 }

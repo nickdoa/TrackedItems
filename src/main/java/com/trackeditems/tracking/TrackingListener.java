@@ -92,12 +92,12 @@ public class TrackingListener implements Listener {
         tracking.scheduleProcess(player);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent event) {
         tracking.handleManualDrop(event.getItemDrop().getItemStack());
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) {
         tracking.handleDeath(event);
     }
