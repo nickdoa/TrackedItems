@@ -27,7 +27,7 @@ public class GuiListener implements Listener {
     @EventHandler
     public void onClick(InventoryClickEvent event) {
         Inventory top = event.getView().getTopInventory();
-        if (!(top.getHolder() instanceof TrackedItemsHolder holder)) {
+        if (!(top.getHolder(false) instanceof TrackedItemsHolder holder)) {
             return;
         }
 
@@ -44,15 +44,17 @@ public class GuiListener implements Listener {
             return;
         }
 
+        // Redraw the cancelled view in place. Opening a new inventory from
+        // InventoryClickEvent can interfere with the active transaction.
         if (raw == holder.getNextSlot()) {
             if (holder.hasNext()) {
-                gui.open(player, holder.getPage() + 1);
+                gui.showPage(holder, holder.getPage() + 1);
             } else if (!config.isHideArrowsWhenUnavailable()) {
                 config.send(player, "no-next-page");
             }
         } else if (raw == holder.getPrevSlot()) {
             if (holder.hasPrev()) {
-                gui.open(player, holder.getPage() - 1);
+                gui.showPage(holder, holder.getPage() - 1);
             } else if (!config.isHideArrowsWhenUnavailable()) {
                 config.send(player, "no-previous-page");
             }
@@ -62,7 +64,7 @@ public class GuiListener implements Listener {
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
         Inventory top = event.getView().getTopInventory();
-        if (!(top.getHolder() instanceof TrackedItemsHolder)) {
+        if (!(top.getHolder(false) instanceof TrackedItemsHolder)) {
             return;
         }
         int topSize = top.getSize();

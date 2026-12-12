@@ -179,6 +179,7 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             config.send(sender, "reload-failed");
             return;
         }
+        gui.closeOpenMenus();
         tracking.startScanTask(); // pick up a possibly-changed scan interval
         config.send(sender, "reloaded");
     }

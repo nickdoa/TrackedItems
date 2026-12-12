@@ -37,7 +37,7 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         this.dataManager.load();
 
         // Managers.
-        this.guiManager = new GuiManager(pluginConfig, dataManager, itemKeys);
+        this.guiManager = new GuiManager(this, pluginConfig, dataManager, itemKeys);
         this.trackingManager = new TrackingManager(this, pluginConfig, dataManager, itemKeys);
 
         // Command.
@@ -58,6 +58,9 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         // Periodic safety-net scan.
         trackingManager.startScanTask();
 
+        // Live "time since" updates for open menus.
+        guiManager.startRefreshTask();
+
         getLogger().info("TrackedItems v" + getPluginMeta().getVersion() + " enabled.");
     }
 
@@ -65,6 +68,10 @@ public final class TrackedItemsPlugin extends JavaPlugin {
     public void onDisable() {
         if (trackingManager != null) {
             trackingManager.stopScanTask();
+        }
+        if (guiManager != null) {
+            guiManager.stopRefreshTask();
+            guiManager.closeOpenMenus();
         }
         if (dataManager != null) {
             dataManager.save();

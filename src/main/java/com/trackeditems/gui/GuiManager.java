@@ -13,9 +13,15 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Builds and opens the Tracked Items catalog GUI. The catalog is paginated:
@@ -24,43 +30,71 @@ import java.util.List;
  */
 public class GuiManager {
 
+    private final Plugin plugin;
     private final PluginConfig config;
     private final DataManager data;
     private final ItemKeys keys;
+    private final Map<TrackedItem, ItemStack> visibleSnapshots = new HashMap<>();
 
-    public GuiManager(PluginConfig config, DataManager data, ItemKeys keys) {
+    private BukkitTask refreshTask;
+
+    public GuiManager(Plugin plugin, PluginConfig config, DataManager data, ItemKeys keys) {
+        this.plugin = plugin;
         this.config = config;
         this.data = data;
         this.keys = keys;
     }
 
+    /**
+     * Starts the once-per-second task that re-renders any open catalog menus so the
+     * "time since" values tick up live while a player is hovering an item.
+     */
+    public void startRefreshTask() {
+        stopRefreshTask();
+        this.refreshTask = Bukkit.getScheduler().runTaskTimer(plugin, this::refreshOpenMenus, 20L, 20L);
+    }
+
+    public void stopRefreshTask() {
+        if (refreshTask != null) {
+            refreshTask.cancel();
+            refreshTask = null;
+        }
+    }
+
+    /** Prevent unprotected preview items from remaining open after shutdown. */
+    public void closeOpenMenus() {
+        for (Player player : List.copyOf(Bukkit.getOnlinePlayers())) {
+            if (player.getOpenInventory().getTopInventory().getHolder(false) instanceof TrackedItemsHolder) {
+                player.closeInventory();
+            }
+        }
+        visibleSnapshots.clear();
+    }
+
+    /** Share each rendered display across viewers, but only for this second. */
+    private void refreshOpenMenus() {
+        Map<TrackedItem, ItemStack> previews = new HashMap<>();
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            Inventory top = player.getOpenInventory().getTopInventory();
+            if (top.getHolder(false) instanceof TrackedItemsHolder holder) {
+                renderPage(holder, holder.getPage(), previews);
+            }
+        }
+        visibleSnapshots.keySet().retainAll(previews.keySet());
+    }
+
     /** Opens the catalog at the given (zero-based) page for the player. */
     public void open(Player player, int page) {
-        int rows = config.getGuiRows();
-        int size = rows * 9;
+        int size = config.getGuiRows() * 9;
         int lastRowStart = size - 9;
-        int capacity = lastRowStart; // content slots are everything above the last row
+        Set<Integer> used = new HashSet<>();
+        int infoSlot = resolveSlot(config.getInfoItem().slot, lastRowStart + 4, lastRowStart, used);
+        int nextSlot = resolveSlot(config.getNextPage().slot, infoSlot + 1, lastRowStart, used);
+        int prevSlot = resolveSlot(config.getPreviousPage().slot, infoSlot - 1, lastRowStart, used);
 
-        List<TrackedItem> all = data.getAllSorted();
-        int total = all.size();
-        int totalPages = Math.max(1, (int) Math.ceil(total / (double) Math.max(1, capacity)));
-
-        if (page < 0) {
-            page = 0;
-        }
-        if (page >= totalPages) {
-            page = totalPages - 1;
-        }
-
-        boolean hasPrev = page > 0;
-        boolean hasNext = (page + 1) * capacity < total;
-
-        int infoSlot = resolveSlot(config.getInfoItem().slot, lastRowStart + 4, size);
-        int nextSlot = resolveSlot(config.getNextPage().slot, infoSlot + 1, size);
-        int prevSlot = resolveSlot(config.getPreviousPage().slot, infoSlot - 1, size);
-
+        // The first render sets the actual page and draws both arrows.
         TrackedItemsHolder holder =
-                new TrackedItemsHolder(page, infoSlot, nextSlot, prevSlot, hasNext, hasPrev);
+                new TrackedItemsHolder(-1, infoSlot, nextSlot, prevSlot, false, false);
         Inventory inv = Bukkit.createInventory(holder, size, config.getGuiTitle());
         holder.setInventory(inv);
 
@@ -73,40 +107,51 @@ public class GuiManager {
         // Info book.
         inv.setItem(infoSlot, buildSpecItem(config.getInfoItem()));
 
-        // Navigation arrows.
-        placeArrow(inv, nextSlot, hasNext, buildSpecItem(config.getNextPage()), filler);
-        placeArrow(inv, prevSlot, hasPrev, buildSpecItem(config.getPreviousPage()), filler);
-
-        // Content for this page.
-        int start = page * capacity;
-        for (int i = 0; i < capacity; i++) {
-            int index = start + i;
-            if (index >= total) {
-                break;
-            }
-            inv.setItem(i, buildTrackedDisplay(all.get(index)));
-        }
-
+        showPage(holder, page);
         player.openInventory(inv);
     }
 
-    private void placeArrow(Inventory inv, int slot, boolean available, ItemStack arrow, ItemStack filler) {
-        if (available) {
-            inv.setItem(slot, arrow);
-        } else if (config.isHideArrowsWhenUnavailable()) {
-            inv.setItem(slot, filler);
-        } else {
-            inv.setItem(slot, arrow);
+    void showPage(TrackedItemsHolder holder, int page) {
+        renderPage(holder, page, new HashMap<>());
+    }
+
+    private void renderPage(TrackedItemsHolder holder, int page, Map<TrackedItem, ItemStack> previews) {
+        Inventory inv = holder.getInventory();
+        int capacity = inv.getSize() - 9;
+        List<TrackedItem> all = data.getAllSorted();
+        int lastPage = Math.max(0, all.size() - 1) / capacity;
+        page = Math.clamp(page, 0, lastPage);
+        boolean hasNext = page < lastPage;
+        if (holder.getPage() != page || holder.hasNext() != hasNext) {
+            holder.setPage(page, hasNext);
+            placeArrow(inv, holder.getNextSlot(), hasNext, config.getNextPage());
+            placeArrow(inv, holder.getPrevSlot(), holder.hasPrev(), config.getPreviousPage());
+        }
+
+        int start = page * capacity;
+        for (int i = 0; i < capacity; i++) {
+            int index = start + i;
+            if (index < all.size()) {
+                inv.setItem(i, previews.computeIfAbsent(all.get(index), this::buildTrackedDisplay));
+            } else {
+                inv.setItem(i, null);
+            }
         }
     }
 
-    private int resolveSlot(int configured, int auto, int size) {
-        int slot = configured < 0 ? auto : configured;
-        if (slot < 0) {
-            slot = 0;
+    private void placeArrow(Inventory inv, int slot, boolean available, PluginConfig.GuiItemSpec arrow) {
+        inv.setItem(slot, buildSpecItem(available || !config.isHideArrowsWhenUnavailable()
+                ? arrow : config.getFiller()));
+    }
+
+    /** Keep all three controls in distinct slots, wrapping within the last row. */
+    private int resolveSlot(int configured, int auto, int rowStart, Set<Integer> used) {
+        if (configured >= rowStart && configured < rowStart + 9 && used.add(configured)) {
+            return configured;
         }
-        if (slot >= size) {
-            slot = size - 1;
+        int slot = rowStart + Math.floorMod(auto - rowStart, 9);
+        while (!used.add(slot)) {
+            slot = rowStart + (slot - rowStart + 1) % 9;
         }
         return slot;
     }
@@ -129,14 +174,9 @@ public class GuiManager {
         return item;
     }
 
-    /**
-     * Builds the GUI display item for a tracked record: the original item's name
-     * and lore (from the snapshot) with the tracked-info block appended. The real
-     * item in player inventories is never modified by this.
-     */
-    public ItemStack buildTrackedDisplay(TrackedItem record) {
+    private ItemStack readSnapshot(TrackedItem record) {
         ItemStack item = record.toSnapshotItem();
-        if (item == null) {
+        if (item == null || item.isEmpty()) {
             item = new ItemStack(Material.PAPER);
             ItemMeta fallback = item.getItemMeta();
             if (fallback != null) {
@@ -145,7 +185,12 @@ public class GuiManager {
             }
         }
         item.setAmount(1);
+        return item;
+    }
 
+    /** Add fresh lore only to a clone so the cached snapshot stays pristine. */
+    public ItemStack buildTrackedDisplay(TrackedItem record) {
+        ItemStack item = visibleSnapshots.computeIfAbsent(record, this::readSnapshot).clone();
         ItemMeta meta = item.getItemMeta();
         if (meta == null) {
             return item;
@@ -170,7 +215,7 @@ public class GuiManager {
         String originalTime = TimeUtil.since(record.getOriginalTimestamp());
         boolean hasCurrent = record.hasCurrentOwner();
         String currentOwnerText = hasCurrent
-                ? "&a" + record.getCurrentOwnerName()
+                ? "&a" + safe(record.getCurrentOwnerName())
                 : config.getTrackedLoreNoneText();
         String currentTime = hasCurrent ? TimeUtil.since(record.getCurrentTimestamp()) : "";
 

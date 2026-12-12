@@ -11,12 +11,12 @@ import org.jetbrains.annotations.NotNull;
  */
 public class TrackedItemsHolder implements InventoryHolder {
 
-    private final int page;
+    private int page;
     private final int infoSlot;
     private final int nextSlot;
     private final int prevSlot;
-    private final boolean hasNext;
-    private final boolean hasPrev;
+    private boolean hasNext;
+    private boolean hasPrev;
 
     private Inventory inventory;
 
@@ -32,6 +32,12 @@ public class TrackedItemsHolder implements InventoryHolder {
 
     public int getPage() {
         return page;
+    }
+
+    void setPage(int page, boolean hasNext) {
+        this.page = page;
+        this.hasNext = hasNext;
+        this.hasPrev = page > 0;
     }
 
     public int getInfoSlot() {
