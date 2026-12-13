@@ -15,13 +15,15 @@ originally unlocked it and who currently owns it.
    It does **not** appear in the catalog yet.
 2. When a **non-admin** player obtains that marked item (from a crate plugin,
    trade, drop, etc.) the plugin assigns it the next unique number, prefixes the
-   item name with `&6&l[#<number>] `, and adds it to the catalog.
+   item name with `&6&l[#<number>] `, and adds it to the catalog. A marked stack
+   remains a template until split into single items. Each single item gets its own number.
 3. The catalog GUI (`/ti`) shows each tracked item with its original name & lore
    plus an appended block listing the original owner, current owner and the time
    since each obtained it. This appended info is **GUI-only** — it is never added
    to the real item.
-4. Ownership is kept up to date from many angles (pickups, inventory clicks,
-   drags, container closes, join, and a periodic scan).
+4. The plugin checks ownership on inventory changes, pickups, container closes,
+   login, and periodic scans. Multiple events in one tick share a player scan
+   and catalog changes are saved in batches.
 5. If a player dies and a tracked item **actually drops**, a broadcast announces
    it with a **hoverable** item preview. If keepInventory / soulbound / another
    plugin keeps the item, nothing is broadcast.
@@ -35,22 +37,28 @@ originally unlocked it and who currently owns it.
 | `/ti`            | Open the tracked items catalog GUI                 | `trackeditems.use`    |
 | `/trackeditems`  | Alias of `/ti`                                     | `trackeditems.use`    |
 | `/ti mark`       | Mark the held item as a tracked template           | `trackeditems.admin`  |
-| `/ti unmark`     | Remove all tracked template/tracked data from item | `trackeditems.admin`  |
+| `/ti unmark`     | Clear the held template or remove the held item's number and catalog record | `trackeditems.admin` |
+| `/ti remove <player> <id>` | Remove a record by current owner and number. Use `-` for an unowned item. Tab completion lists valid owners and IDs. | `trackeditems.admin` |
+| `/ti reset [confirm]` | Clear all catalog records. The next number stays unique. | `trackeditems.admin` |
 | `/ti reload`     | Reload `config.yml` and `messages.yml`             | `trackeditems.admin`  |
 | `/ti about`      | Show plugin info and command help                  | *(none)*              |
+
+For example, `/ti remove Alex #12` works only if Alex currently owns item 12.
+If the item has been dropped and has no owner, use `/ti remove - 12`.
+Removal and reset clean items held by online players. Copies in containers or
+offline inventories can still show their old numbers, but those numbers stay
+retired and cannot claim new records.
 
 ## Permissions
 
 | Permission           | Default | Description                                  |
 |----------------------|---------|----------------------------------------------|
 | `trackeditems.use`   | `true`  | Open the catalog GUI                          |
-| `trackeditems.admin` | `op`    | Use `mark`, `unmark`, `reload`               |
+| `trackeditems.admin` | `op`    | Use `mark`, `unmark`, `remove`, `reset`, `reload` |
 
 ---
 
 ## Configuration
-
-Everything player-visible is configurable.
 
 - **`config.yml`** — scan interval, ignore-admins toggle, GUI title/rows, filler
   pane, info book, next/previous arrows (material, slot, name, lore), the
@@ -58,7 +66,13 @@ Everything player-visible is configurable.
 - **`messages.yml`** — all chat messages (supports a `{prefix}` placeholder).
 
 Colour codes use the legacy `&` format and are translated automatically.
-Run `/ti reload` after editing.
+Run `/ti reload` after editing. A successful reload closes open catalogs.
+The GUI uses 2–6 rows, with navigation controls in distinct slots on the last
+row. If either settings file contains invalid YAML, reload keeps the active settings.
+
+Keep `data.yml` with the server backups. If the plugin cannot load this file
+or finds invalid record IDs or owner UUIDs, it stops loading to protect the
+catalog. Correct the file or restore a backup before restarting.
 
 Key settings:
 
@@ -76,10 +90,10 @@ This project ships a self-contained Gradle wrapper (`gradlew.bat`) that
 downloads Gradle 8.14.3 on first use. Requires **JDK 21**.
 
 ```bat
-gradlew.bat jar
+gradlew.bat build
 ```
 
-The built plugin lands at:
+The build runs the regression tests and writes the plugin to
 
 ```
 build/libs/TrackedItems-1.0.0.jar
