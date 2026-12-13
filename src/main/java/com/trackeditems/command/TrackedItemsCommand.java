@@ -20,6 +20,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -32,8 +33,10 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
 
     private static final String ADMIN_PERM = "trackeditems.admin";
     private static final String USE_PERM = "trackeditems.use";
+    private static final String UNOWNED = "-";
 
-    private static final List<String> ALL_SUBS = List.of("mark", "unmark", "reload", "about");
+    private static final List<String> ALL_SUBS =
+            List.of("mark", "unmark", "remove", "reset", "reload", "about");
 
     private final TrackedItemsPlugin plugin;
     private final PluginConfig config;
@@ -63,6 +66,8 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "mark" -> doMark(sender);
             case "unmark" -> doUnmark(sender);
+            case "remove" -> doRemove(sender, args);
+            case "reset" -> doReset(sender, args);
             case "reload" -> doReload(sender);
             case "about" -> doAbout(sender);
             default -> config.send(sender, "unknown-command");
@@ -133,41 +138,16 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             config.send(sender, "empty-hand");
             return;
         }
-        if (!keys.isManaged(hand)) {
-            config.send(sender, "not-tracked");
-            return;
-        }
-
-        ItemMeta meta = hand.getItemMeta();
-        if (meta == null) {
-            config.send(sender, "not-tracked");
-            return;
-        }
-
-        // If this was a numbered tracked item, restore its original display name.
         Integer id = keys.getId(hand);
-        keys.clearAll(meta);
-        if (id != null) {
-            restoreOriginalName(meta, id);
+        if (!tracking.unmarkItem(hand)) {
+            config.send(sender, "not-tracked");
+            return;
         }
-        hand.setItemMeta(meta);
         player.getInventory().setItemInMainHand(hand);
-
-        config.send(sender, "unmarked");
-    }
-
-    private void restoreOriginalName(ItemMeta meta, int id) {
-        TrackedItem record = data.get(id);
-        ItemStack snapshot = record == null ? null : record.toSnapshotItem();
-        if (snapshot != null) {
-            ItemMeta snapMeta = snapshot.getItemMeta();
-            if (snapMeta != null && snapMeta.hasDisplayName()) {
-                meta.displayName(snapMeta.displayName());
-                return;
-            }
+        if (id != null) {
+            tracking.removeTracked(id);
         }
-        // No stored custom name -> reset to the vanilla default name.
-        meta.displayName(null);
+        config.send(sender, "unmarked");
     }
 
     private void doReload(CommandSender sender) {
@@ -184,6 +164,64 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
         config.send(sender, "reloaded");
     }
 
+    private void doRemove(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(ADMIN_PERM)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (args.length != 3) {
+            config.send(sender, "remove-usage");
+            return;
+        }
+
+        String number = args[2].startsWith("#") ? args[2].substring(1) : args[2];
+        if (!number.matches("[0-9]+")) {
+            config.send(sender, "remove-invalid-id");
+            return;
+        }
+        int id;
+        try {
+            id = Integer.parseInt(number);
+        } catch (NumberFormatException ex) {
+            config.send(sender, "remove-invalid-id");
+            return;
+        }
+
+        TrackedItem record = data.get(id);
+        if (record == null) {
+            config.send(sender, "remove-not-found", "{id}", String.valueOf(id));
+            return;
+        }
+        if (!args[1].equalsIgnoreCase(ownerArgument(record))) {
+            config.send(sender, "remove-owner-mismatch", "{id}", String.valueOf(id),
+                    "{player}", args[1]);
+            return;
+        }
+
+        tracking.removeTracked(id);
+        String name = record.getLastName();
+        if (name == null || name.isEmpty()) {
+            name = "Tracked Item";
+        }
+        config.send(sender, record.hasCurrentOwner() ? "removed" : "removed-unowned",
+                "{id}", String.valueOf(id),
+                "{name}", name,
+                "{player}", ownerArgument(record));
+    }
+
+    private void doReset(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(ADMIN_PERM)) {
+            config.send(sender, "no-permission");
+            return;
+        }
+        if (args.length != 2 || !args[1].equalsIgnoreCase("confirm")) {
+            config.send(sender, "reset-confirm", "{count}", String.valueOf(data.size()));
+            return;
+        }
+        int removed = tracking.resetAll();
+        config.send(sender, "reset-done", "{count}", String.valueOf(removed));
+    }
+
     private void doAbout(CommandSender sender) {
         var meta = plugin.getPluginMeta();
         String authors = meta.getAuthors().isEmpty() ? "Unknown" : String.join(", ", meta.getAuthors());
@@ -194,7 +232,9 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(ColorUtil.legacy("&7Commands:"));
         sender.sendMessage(ColorUtil.legacy("  &e/ti &7- Open the tracked items catalog"));
         sender.sendMessage(ColorUtil.legacy("  &e/ti mark &7- Mark the held item as a template &8(admin)"));
-        sender.sendMessage(ColorUtil.legacy("  &e/ti unmark &7- Remove tracked data from the held item &8(admin)"));
+        sender.sendMessage(ColorUtil.legacy("  &e/ti unmark &7- Remove tracking and the held item's catalog record &8(admin)"));
+        sender.sendMessage(ColorUtil.legacy("  &e/ti remove <player> <id> &7- Remove by owner, use - for unowned &8(admin)"));
+        sender.sendMessage(ColorUtil.legacy("  &e/ti reset &7- Remove ALL tracked items &8(admin)"));
         sender.sendMessage(ColorUtil.legacy("  &e/ti reload &7- Reload config files &8(admin)"));
         sender.sendMessage(ColorUtil.legacy("  &e/ti about &7- Show this info"));
     }
@@ -203,19 +243,65 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                       @NotNull String alias, @NotNull String[] args) {
-        if (args.length != 1) {
+        boolean admin = sender.hasPermission(ADMIN_PERM);
+
+        // First argument: the sub-command.
+        if (args.length == 1) {
+            return filter(admin ? ALL_SUBS : List.of("about"), args[0]);
+        }
+        if (!admin) {
             return List.of();
         }
-        boolean admin = sender.hasPermission(ADMIN_PERM);
-        List<String> options = admin ? ALL_SUBS : List.of("about");
 
-        String prefix = args[0].toLowerCase(Locale.ROOT);
+        String sub = args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("reset") && args.length == 2) {
+            return filter(List.of("confirm"), args[1]);
+        }
+        if (sub.equals("remove")) {
+            if (args.length == 2) {
+                // Players who currently own at least one tracked item.
+                return filter(currentOwnerNames(), args[1]);
+            }
+            if (args.length == 3) {
+                // Tracked item ids owned by the named player.
+                return filter(trackedIdsOwnedBy(args[1]), args[2]);
+            }
+        }
+        return List.of();
+    }
+
+    private List<String> filter(List<String> options, String prefix) {
+        String p = prefix.toLowerCase(Locale.ROOT);
         List<String> out = new ArrayList<>();
-        for (String sub : options) {
-            if (sub.startsWith(prefix)) {
-                out.add(sub);
+        for (String option : options) {
+            if (option.toLowerCase(Locale.ROOT).startsWith(p)) {
+                out.add(option);
             }
         }
         return out;
+    }
+
+    // A dash can't be a Minecraft username. Use it for dropped items.
+    private String ownerArgument(TrackedItem record) {
+        return record.hasCurrentOwner() && record.getCurrentOwnerName() != null
+                ? record.getCurrentOwnerName() : UNOWNED;
+    }
+
+    private List<String> currentOwnerNames() {
+        LinkedHashSet<String> names = new LinkedHashSet<>();
+        for (TrackedItem record : data.getAllSorted()) {
+            names.add(ownerArgument(record));
+        }
+        return new ArrayList<>(names);
+    }
+
+    private List<String> trackedIdsOwnedBy(String playerName) {
+        List<String> ids = new ArrayList<>();
+        for (TrackedItem record : data.getAllSorted()) {
+            if (playerName.equalsIgnoreCase(ownerArgument(record))) {
+                ids.add(String.valueOf(record.getId()));
+            }
+        }
+        return ids;
     }
 }

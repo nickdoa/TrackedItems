@@ -285,4 +285,93 @@ public class TrackingManager {
             data.requestSave();
         }
     }
+
+    // ------------------------------------------------------------------
+    //  Admin removal (/ti remove, /ti reset)
+    // ------------------------------------------------------------------
+
+    /**
+     * Removes a single tracked item from the catalog and, if the physical item is
+     * in any online player's inventory, strips its tags and restores its name.
+     *
+     * @return the removed record, or {@code null} if no such id existed
+     */
+    @Nullable
+    public TrackedItem removeTracked(int id) {
+        TrackedItem record = data.get(id);
+        if (record == null) {
+            return null;
+        }
+        cleanOnlineItems(id);
+        data.remove(id);
+        data.save();
+        return record;
+    }
+
+    /**
+     * Removes every tracked item from the catalog, cleaning any physical items held
+     * by online players. IDs must not be reused while old items can still exist.
+     *
+     * @return how many records were removed
+     */
+    public int resetAll() {
+        cleanOnlineItems(null);
+        int removed = data.clearAll();
+        data.save();
+        return removed;
+    }
+
+    /** Decode snapshots only for items actually held, including those on cursors. */
+    private void cleanOnlineItems(@Nullable Integer targetId) {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            PlayerInventory inventory = player.getInventory();
+            ItemStack[] contents = inventory.getContents();
+            for (int i = 0; i < contents.length; i++) {
+                if (cleanIfTracked(contents[i], targetId)) {
+                    inventory.setItem(i, contents[i]);
+                }
+            }
+            ItemStack cursor = player.getItemOnCursor();
+            if (cleanIfTracked(cursor, targetId)) {
+                player.setItemOnCursor(cursor);
+            }
+        }
+    }
+
+    private boolean cleanIfTracked(ItemStack item, @Nullable Integer targetId) {
+        Integer id = keys.getId(item);
+        if (id == null || (targetId != null && !targetId.equals(id))) {
+            return false;
+        }
+        return unmarkItem(item);
+    }
+
+    /** Strip only our own tags and restore the original name, leaving other metadata intact. */
+    public boolean unmarkItem(ItemStack item) {
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null || !keys.isManaged(item)) {
+            return false;
+        }
+        Integer id = keys.getId(item);
+        keys.clearAll(meta);
+        if (id != null) {
+            TrackedItem record = data.get(id);
+            restoreName(meta, id, record == null ? null : record.toSnapshotItem());
+        }
+        return item.setItemMeta(meta);
+    }
+
+    /** Retired copies can come back from storage after the snapshot is gone. */
+    private void restoreName(ItemMeta meta, int id, @Nullable ItemStack snapshot) {
+        if (snapshot == null) {
+            Component name = meta.displayName();
+            if (name != null) {
+                meta.displayName(name.replaceText(text -> text.match("^\\[#" + id + "\\] ")
+                        .once().replacement(Component.empty())));
+            }
+            return;
+        }
+        ItemMeta original = snapshot.getItemMeta();
+        meta.displayName(original == null ? null : original.displayName());
+    }
 }

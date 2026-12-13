@@ -24,6 +24,18 @@ already-tracked: "{prefix}&eThat item is already a tracked item (#{id}); it cann
 unmarked: "{prefix}&aRemoved all tracked data from the item in your hand."
 not-tracked: "{prefix}&eThat item has no tracked template or tracked data to remove."
 
+# /ti remove <player> <id>
+remove-usage: '&fUsage: &a/ti remove <player> <id>&f. Use &a-&f as the player for an unowned item.'
+remove-invalid-id: "{prefix}&cThe tracked item id must be a number (e.g. &e/ti remove Steve 12&c)."
+remove-not-found: "{prefix}&cNo tracked item with id &e#{id} &cwas found."
+remove-owner-mismatch: "{prefix}&cItem &e#{id} &cdoes not belong to &e{player}&c. Use tab completion to check its current owner."
+removed-unowned: "{prefix}&aRemoved unowned tracked item &e#{id} &7({name}&7)&a."
+removed: "{prefix}&aRemoved tracked item &e#{id} &7({name}&7)&a, last owned by &e{player}&a."
+
+# /ti reset
+reset-confirm: '&fAre you sure you want to reset &nall&r &ftracked items? Type "&aconfirm&f" to confirm.'
+reset-done: "{prefix}&aReset complete — removed &e{count} &atracked item(s). Previous numbers are retired."
+
 # /ti reload
 reloaded: "{prefix}&aConfiguration and messages reloaded."
 reload-failed: "{prefix}&cReload failed. Previous settings are still active. Check the server log."
