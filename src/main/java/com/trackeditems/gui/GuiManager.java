@@ -88,13 +88,11 @@ public class GuiManager {
         PluginConfig.GuiSettings settings = config.gui();
         int size = settings.rows() * 9;
         int lastRowStart = size - 9;
-        Set<Integer> used = new HashSet<>();
-        int infoSlot = resolveSlot(settings.infoItem().slot, lastRowStart + 4, lastRowStart, used);
-        int nextSlot = resolveSlot(settings.nextPage().slot, infoSlot + 1, lastRowStart, used);
-        int prevSlot = resolveSlot(settings.previousPage().slot, infoSlot - 1, lastRowStart, used);
+        NavigationSlots slots = NavigationSlots.resolve(lastRowStart, settings.infoItem().slot,
+                settings.nextPage().slot, settings.previousPage().slot);
 
         // The first render sets the actual page and draws both arrows.
-        TrackedItemsHolder holder = new TrackedItemsHolder(settings, infoSlot, nextSlot, prevSlot);
+        TrackedItemsHolder holder = new TrackedItemsHolder(settings, slots.info(), slots.next(), slots.previous());
         Inventory inv = Bukkit.createInventory(holder, size, settings.title());
         holder.setInventory(inv);
 
@@ -105,7 +103,7 @@ public class GuiManager {
         }
 
         // Info book.
-        inv.setItem(infoSlot, buildSpecItem(settings.infoItem()));
+        inv.setItem(slots.info(), buildSpecItem(settings.infoItem()));
 
         showPage(holder, page);
         player.openInventory(inv);
@@ -148,16 +146,37 @@ public class GuiManager {
                 ? arrow : holder.settings.filler()));
     }
 
-    /** Keep all three controls in distinct slots, wrapping within the last row. */
-    private int resolveSlot(int configured, int auto, int rowStart, Set<Integer> used) {
-        if (configured >= rowStart && configured < rowStart + 9 && used.add(configured)) {
-            return configured;
+    record NavigationSlots(int info, int next, int previous) {
+        static NavigationSlots resolve(int rowStart, int info, int next, int previous) {
+            // Reserve explicit choices before placing automatic controls. First choice wins ties.
+            Set<Integer> used = new HashSet<>();
+            info = reserve(info, rowStart, used);
+            next = reserve(next, rowStart, used);
+            previous = reserve(previous, rowStart, used);
+
+            if (info == -1) {
+                info = available(rowStart + 4, rowStart, used);
+            }
+            if (next == -1) {
+                next = available(info + 1, rowStart, used);
+            }
+            if (previous == -1) {
+                previous = available(info - 1, rowStart, used);
+            }
+            return new NavigationSlots(info, next, previous);
         }
-        int slot = rowStart + Math.floorMod(auto - rowStart, 9);
-        while (!used.add(slot)) {
-            slot = rowStart + (slot - rowStart + 1) % 9;
+
+        private static int reserve(int slot, int rowStart, Set<Integer> used) {
+            return slot >= rowStart && slot < rowStart + 9 && used.add(slot) ? slot : -1;
         }
-        return slot;
+
+        private static int available(int preferred, int rowStart, Set<Integer> used) {
+            int slot = rowStart + Math.floorMod(preferred - rowStart, 9);
+            while (!used.add(slot)) {
+                slot = rowStart + (slot - rowStart + 1) % 9;
+            }
+            return slot;
+        }
     }
 
     /** Builds a simple decorative GUI item from a config spec. */
