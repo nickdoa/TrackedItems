@@ -44,10 +44,10 @@ public final class PaperItemPresentation extends ItemPresentation {
     }
 
     @Override
-    public void prefix(ItemStack item, ItemMeta meta, int id) {
+    public void prefix(ItemStack item, ItemMeta meta, String prefix) {
         Component base = meta.hasDisplayName() ? meta.displayName() : itemName(item);
         meta.displayName(Component.empty().decoration(TextDecoration.ITALIC, false)
-                .append(styled("&6&l[#" + id + "] ")).append(base));
+                .append(styled(prefix)).append(base));
     }
 
     @Override

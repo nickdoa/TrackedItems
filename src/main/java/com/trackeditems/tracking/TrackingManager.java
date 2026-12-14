@@ -152,7 +152,7 @@ public class TrackingManager {
         long now = System.currentTimeMillis();
         int id = data.reserveNextId();
         keys.setId(meta, id);
-        ColorUtil.text().prefix(result, meta, id);
+        ColorUtil.text().prefix(result, meta, config.numberPrefix(id));
         if (!result.setItemMeta(meta)) {
             return null;
         }

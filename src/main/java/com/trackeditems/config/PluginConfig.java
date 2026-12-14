@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 
@@ -46,7 +47,7 @@ public class PluginConfig {
     }
 
     /** Bump this whenever the bundled config.yml defaults change in a way users should get. */
-    private static final int CONFIG_VERSION = 2;
+    private static final int CONFIG_VERSION = 3;
     // The original prompt suggested typing a chat message instead of running the command.
     private static final String OLD_RESET_PROMPT =
             "&fAre you sure you want to reset &nall&r &ftracked items? Type \"&aconfirm&f\" to confirm.";
@@ -55,12 +56,12 @@ public class PluginConfig {
 
     private final TrackedItemsPlugin plugin;
 
-    public record GuiSettings(String title, int rows, boolean hideArrowsWhenUnavailable,
+    public record GuiSettings(String title, int rows, int refreshIntervalSeconds, boolean hideArrowsWhenUnavailable,
                               GuiItemSpec filler, GuiItemSpec infoItem, GuiItemSpec nextPage,
-                              GuiItemSpec previousPage, String noneText, List<String> loreLines) {
+                              GuiItemSpec previousPage, String ownerFormat, String noneText, List<String> loreLines) {
     }
 
-    private record Settings(int scanIntervalSeconds, boolean ignoreAdmins, GuiSettings gui,
+    private record Settings(int scanIntervalSeconds, boolean ignoreAdmins, String numberStyle, GuiSettings gui,
                             @Nullable String deathBroadcast, Map<String, String> messages, List<String> about) {
     }
 
@@ -87,14 +88,30 @@ public class PluginConfig {
             LoadedFile messagesFile = readFile("messages.yml");
             YamlConfiguration cfg = configFile.yaml();
             YamlConfiguration newMessages = messagesFile.yaml();
+            String numberStyle = cfg.getString("settings.number-style", "&6&l").toLowerCase(Locale.ROOT);
+            if (!numberStyle.matches("(?:&[0-9a-fk-or])*+")) {
+                throw new InvalidConfigurationException(
+                        "In config.yml, use only color and formatting codes for settings.number-style.");
+            }
+            String ownerFormat = cfg.getString("tracked-item-lore.owner-format", "&a{player}");
+            if (!ownerFormat.contains("{player}")) {
+                throw new InvalidConfigurationException(
+                        "In config.yml, include {player} in tracked-item-lore.owner-format.");
+            }
+            int refreshInterval = cfg.getInt("gui.refresh-interval", 1);
+            if (refreshInterval < 1) {
+                throw new InvalidConfigurationException("In config.yml, set gui.refresh-interval to at least 1 second.");
+            }
             GuiSettings gui = new GuiSettings(
                     ColorUtil.legacy(cfg.getString("gui.title", "&8Tracked Items")),
                     Math.clamp(cfg.getInt("gui.rows", 6), 2, 6),
+                    refreshInterval,
                     cfg.getBoolean("gui.hide-arrows-when-unavailable", false),
                     readItem(cfg, "gui.filler", Material.BLACK_STAINED_GLASS_PANE),
                     readItem(cfg, "gui.info-item", Material.BOOK),
                     readItem(cfg, "gui.next-page", Material.ARROW),
                     readItem(cfg, "gui.previous-page", Material.ARROW),
+                    ownerFormat,
                     cfg.getString("tracked-item-lore.none-text", "&7None"),
                     List.copyOf(cfg.getStringList("tracked-item-lore.lines")));
             Map<String, String> messages = new HashMap<>();
@@ -112,7 +129,7 @@ public class PluginConfig {
                     .toList();
             Settings next = new Settings(
                     Math.max(1, cfg.getInt("settings.scan-interval", 30)),
-                    cfg.getBoolean("settings.ignore-admins", true), gui,
+                    cfg.getBoolean("settings.ignore-admins", true), numberStyle, gui,
                     cfg.getBoolean("broadcasts.enabled", true) ? cfg.getString("broadcasts.death-drop",
                             "&6&l[Tracked Items] &e{player} &7has died and dropped {item}") : null,
                     Map.copyOf(messages), about);
@@ -121,8 +138,11 @@ public class PluginConfig {
             settings = next;
             return null;
         } catch (InvalidConfigurationException ex) {
-            plugin.getLogger().log(Level.SEVERE, "Failed to read TrackedItems settings", ex);
-            return ex.getMessage() == null ? "Check the YAML in the server log." : ex.getMessage();
+            String error = ex.getMessage() == null ? "Check the YAML in the server log." : ex.getMessage();
+            // The YAML parser includes the failing line in its message. Only show that in the console.
+            String details = ex.getCause() == null ? "" : "\n" + ex.getCause().getMessage();
+            plugin.getLogger().severe("Failed to read TrackedItems settings. " + error + details);
+            return error;
         } catch (IOException | IllegalArgumentException ex) {
             plugin.getLogger().log(Level.SEVERE, "Failed to read TrackedItems settings", ex);
             return "Could not load the settings. Check the server log.";
@@ -163,6 +183,11 @@ public class PluginConfig {
                 for (String key : defaults.getKeys(true)) {
                     if (yaml.contains(key)) {
                         checkType(name, key, defaults, yaml);
+                        // Fill gaps in older files once. Keep notes written by the server owner.
+                        if (version < CONFIG_VERSION && yaml.getComments(key).isEmpty()
+                                && yaml.getInlineComments(key).isEmpty()) {
+                            yaml.setComments(key, defaults.getComments(key));
+                        }
                         continue;
                     }
                     if (defaults.isConfigurationSection(key)) {
@@ -259,6 +284,11 @@ public class PluginConfig {
 
     public boolean isIgnoreAdmins() {
         return settings.ignoreAdmins();
+    }
+
+    /** Keep the number itself recognizable on old copies even if the style changes. */
+    public String numberPrefix(int id) {
+        return settings.numberStyle() + "[#" + id + "] ";
     }
 
     public GuiSettings gui() {

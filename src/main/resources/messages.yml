@@ -1,6 +1,8 @@
-# TrackedItems  |  Chat messages
+# TrackedItems  |  messages.yml
 #
 # Edit the quoted text, keep the keys on the left, then run /ti reload.
+# Keep each {placeholder} inside its braces. The notes for each command
+# list the values it can display. A blank line in the help list is written as - "".
 # Use & colors just like config.yml. Remove {prefix} from any line to hide
 # the tag on that line, or set prefix: "" to hide it everywhere in this file.
 # The catalog and death announcements live in config.yml.
@@ -50,6 +52,7 @@ no-previous-page: "{prefix}&cYou're on the first page."
 
 # /ti about
 # Each list entry is a chat line. Reorder or remove lines as needed.
+# Use about: [] to show no help lines.
 # {plugin}, {version} and {authors} come from the installed JAR.
 # This only changes the help text. Permissions still control command access.
 about:

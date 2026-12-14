@@ -41,8 +41,8 @@ public class ItemPresentation {
         return result.toString();
     }
 
-    public void prefix(ItemStack item, ItemMeta meta, int id) {
-        meta.setDisplayName(ColorUtil.legacy("&6&l[#" + id + "] &r") + name(item));
+    public void prefix(ItemStack item, ItemMeta meta, String prefix) {
+        meta.setDisplayName(ColorUtil.legacy(prefix + "&r") + name(item));
     }
 
     public void restore(ItemMeta meta, int id, @Nullable ItemStack snapshot) {

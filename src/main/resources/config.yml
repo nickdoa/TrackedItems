@@ -1,18 +1,31 @@
-# TrackedItems  |  Server settings
+# TrackedItems  |  config.yml
 #
-# Start with gui.title, gui.rows and broadcasts.enabled.
-# Change command replies and /ti about in messages.yml.
-# Save both files, then run /ti reload. This closes open catalogs.
+# Quick start
+#   1. Give the catalog a name under gui.title.
+#   2. Pick a color for new item numbers under settings.number-style.
+#   3. Set broadcasts.enabled to false if you prefer silent drops.
+#   4. Save, run /ti reload, then open /ti to check your changes.
 #
-# Use spaces for indentation. Keep text in quotes, especially around & or #.
-# Color codes include &6 gold, &a green, &b aqua, &l bold and &r reset.
-# For a gold title, try changing the title below to "&6&lServer Relics".
+# A successful reload closes open catalogs. If an edit fails, the previous
+# settings stay active. Fix the reported problem and run /ti reload again.
+# Edit messages.yml for command replies and /ti about. Back up data.yml
+# with your server files. It holds the item numbers and ownership records.
 #
-# Leave this number alone. TrackedItems uses it when upgrading your settings.
-config-version: 2
+# Use spaces, never tabs. Quote text, especially if it contains & or #.
+# Leave numbers and true/false unquoted. Lines starting with # are notes.
+# Colors   &6 gold   &a green   &b aqua   &d pink   &f white   &7 gray
+# Styles   &l bold   &o italic  &n underline   &m strike   &r reset
+#
+# TrackedItems manages this number and backs up older configs on upgrade.
+config-version: 3
 
-# Who can claim an item and how often inventories are checked
+# --- Item tracking -----------------------------------------------------------
 settings:
+  # The [#12] part of a newly numbered item's name. Use color and style
+  # codes only. Try "&d&l" for bold pink, "&b" for aqua, or "" for plain.
+  # Existing items keep their original styling when you reload.
+  number-style: "&6&l"
+
   # Check every online inventory this often, in seconds. Minimum 1.
   # Pickups and most inventory actions already trigger a check. On Spigot,
   # a direct grant from a crate plugin may wait until the next scan.
@@ -23,13 +36,19 @@ settings:
   #         can then get a number before it reaches the intended player.
   ignore-admins: true
 
-# The catalog players open with /ti
+# --- Catalog menu (/ti) ------------------------------------------------------
 gui:
+  # Name at the top of the menu. Try "&6&lServer Relics".
   title: "&8Tracked Items"
 
   # Use 2 to 6 rows. The bottom row holds the controls, leaving 9 items per
   # remaining row. For example, 4 rows fit 27 items and 6 rows fit 45.
   rows: 6
+
+  # Seconds between updates to open menus. Minimum 1.
+  # Try 3 or 5 to refresh less often. This does not change how often
+  # inventories are scanned or how quickly the buttons respond.
+  refresh-interval: 1
 
   # true replaces unavailable arrows with the filler item.
   # false keeps them visible and shows a message when a player clicks one.
@@ -43,12 +62,18 @@ gui:
     name: " "
     lore: []
 
-  # Leave all three slots at -1 for automatic placement.
-  # To place them yourself, count from slot 0 in the top left. Choose three
-  # different slots in the bottom row. Invalid or duplicate slots move automatically.
-  #   2 rows    9-17       3 rows   18-26       4 rows   27-35
-  #   5 rows   36-44       6 rows   45-53
-  # For a 6-row catalog, try previous 45, info 49 and next 53.
+  # Button positions
+  # Leave slot at -1 for automatic placement. You can also fix just one
+  # button and let the others move around it. Use distinct bottom-row slots.
+  # Invalid or duplicate choices fall back to a free slot.
+  #
+  # Menu size    Bottom row, left to right (counting from 0)
+  #   2 rows      9  10  11  12  13  14  15  16  17
+  #   3 rows     18  19  20  21  22  23  24  25  26
+  #   4 rows     27  28  29  30  31  32  33  34  35
+  #   5 rows     36  37  38  39  40  41  42  43  44
+  #   6 rows     45  46  47  48  49  50  51  52  53
+  # For arrows at the edges of a 6-row menu, use previous 45, info 49, next 53.
   info-item:
     material: BOOK
     slot: -1
@@ -72,16 +97,21 @@ gui:
     lore:
       - "&7View the previous page of tracked items."
 
-# Extra lines shown when a player hovers over an item in the catalog.
+# --- Item details in the catalog ---------------------------------------------
+# These lines appear when a player hovers over an item in the menu.
 # The real item keeps its original lore. Set lines: [] to hide this block.
 tracked-item-lore:
+  # How {current_owner} looks when someone owns the item. Keep {player}
+  # in the text. For example, "&b<{player}>" displays <Alex> in aqua.
+  owner-format: "&a{player}"
+
   # Shown in place of the owner after the item drops.
   none-text: "&7None"
 
   # {id}             Unique number, without the # sign
   # {original_owner} First player to claim the item
   # {original_time}  Time since that first claim, such as 3d ago
-  # {current_owner}  Current player in green, or the none-text above
+  # {current_owner}  The owner-format above, or none-text for a dropped item
   # {current_time}   Time since the current owner received it
   # Keep {current_time} on its own line. That entire line disappears
   # while the item has no owner. An empty string adds a blank line.
@@ -96,11 +126,13 @@ tracked-item-lore:
     - "&8&m●                                                         ●"
     - ""
 
-# Chat announcements when a player dies and drops a tracked item
+# --- Death announcements -----------------------------------------------------
+# Sent only when a tracked item drops on death.
 broadcasts:
   # Set to false for silent drops. Ownership still updates.
   enabled: true
 
   # {player} is the player who died. Use {item} once for the hoverable name.
-  # Example: "&e{player} &7lost {item}&7!"
+  # If you omit {item}, the plugin adds it at the end.
+  # Try "&e{player} &7lost {item}&7!"
   death-drop: "&6&l[Tracked Items] &e{player} &7has died and dropped {item}"

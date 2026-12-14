@@ -100,19 +100,30 @@ On Spigot, direct grants from other plugins may take until the next scan to appe
 <details>
 <summary>Customize the catalog and silence death announcements</summary>
 
-In the current source build, edit the matching entries in `config.yml`. Keep the rest of the file. This example shows 27 items per page, hides unavailable arrows, and continues tracking dropped items silently.
+Edit the matching entries in `config.yml` and keep the other settings. This example gives new items bold pink numbers, shows 27 items per page, and continues tracking drops silently.
 
 ```yaml
+settings:
+  number-style: "&d&l"
+
 gui:
   title: "&6&lServer Relics"
   rows: 4
+  refresh-interval: 3
   hide-arrows-when-unavailable: true
+
+tracked-item-lore:
+  owner-format: "&b<{player}>"
 
 broadcasts:
   enabled: false
 ```
 
-Use spaces for indentation and keep colored text in quotes. Change `prefix` and the `about` list in `messages.yml` to match your server. If either file contains invalid YAML, the plugin keeps the last working settings.
+The menu now refreshes every three seconds. Inventory scans keep their own schedule. Existing items keep their number style. The [slot guide in config.yml](src/main/resources/config.yml) shows where to put the arrows and info book for each menu size.
+
+Use spaces for indentation, quote text, and leave numbers and booleans unquoted. Change `prefix` and the `about` list in `messages.yml` to match your server. Save and run `/ti reload`. If an edit fails validation, your last working settings stay active.
+
+On upgrade, TrackedItems backs up older configurations in the plugin folder (for example, `config-backup-v2.yml`). It fills in missing settings while keeping your custom values and comments.
 
 </details>
 

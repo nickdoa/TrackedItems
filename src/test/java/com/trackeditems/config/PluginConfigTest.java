@@ -44,7 +44,7 @@ class PluginConfigTest {
         when(description.getVersion()).thenReturn("1.2");
         when(description.getAuthors()).thenReturn(List.of("Alex", "Steve"));
         resource("config.yml", """
-                config-version: 2
+                config-version: 3
                 gui:
                   info-item:
                     name: Catalog
@@ -65,6 +65,67 @@ class PluginConfigTest {
 
     private void resource(String name, String yaml) {
         when(plugin.getResource(name)).thenAnswer(call -> new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void upgradesAnOlderCatalogWithDocumentedDefaultsAndKeepsTheOriginalBackup() throws IOException {
+        when(plugin.getResource("config.yml")).thenAnswer(call -> getClass().getResourceAsStream("/config.yml"));
+        // Empty materials select the built-in defaults without requiring a live server registry.
+        String old = """
+                config-version: 2
+                settings:
+                  # Check twice a minute during tournaments
+                  scan-interval: 30
+                  ignore-admins: false
+                gui:
+                  title: "&bTrophies"
+                  rows: 4
+                  info-item: {material: "", lore: []}
+                  filler: {material: ""}
+                  previous-page: {material: ""}
+                  next-page: {material: ""}
+                """;
+        Path file = Files.writeString(folder.resolve("config.yml"), old);
+        assertTrue(config.reload());
+        assertEquals(old, Files.readString(folder.resolve("config-backup-v2.yml")));
+        assertFalse(config.isIgnoreAdmins());
+        assertEquals("§bTrophies", config.gui().title());
+        assertEquals(4, config.gui().rows());
+        assertTrue(config.gui().infoItem().lore.isEmpty());
+        assertEquals("&6&l[#12] ", config.numberPrefix(12));
+        assertEquals("&a{player}", config.gui().ownerFormat());
+        assertEquals(1, config.gui().refreshIntervalSeconds());
+        String upgraded = Files.readString(file);
+        assertTrue(upgraded.contains("# Check twice a minute during tournaments"));
+        assertTrue(upgraded.contains("# Use 2 to 6 rows"));
+        assertTrue(upgraded.contains("number-style:"));
+        assertTrue(upgraded.contains("owner-format:"));
+        assertTrue(upgraded.contains("refresh-interval:"));
+        assertTrue(config.reload());
+        assertEquals(upgraded, Files.readString(file));
+    }
+
+    @Test
+    void editsControlOnlyTheNumberStyleAndCatalogPresentation() throws IOException {
+        Path file = folder.resolve("config.yml");
+        Files.writeString(file, """
+                config-version: 3
+                settings:
+                  number-style: "&d&l"
+                gui:
+                  refresh-interval: 3
+                tracked-item-lore:
+                  owner-format: "&b<{player}>"
+                """);
+        assertTrue(config.reload());
+        assertEquals("&d&l[#9] ", config.numberPrefix(9));
+        assertEquals("&b<{player}>", config.gui().ownerFormat());
+        assertEquals(3, config.gui().refreshIntervalSeconds());
+        assertEquals(30, config.getScanIntervalSeconds());
+
+        Files.writeString(file, "settings: {number-style: \"\"}\n");
+        assertTrue(config.reload());
+        assertEquals("[#9] ", config.numberPrefix(9));
     }
 
     @Test
@@ -115,15 +176,18 @@ class PluginConfigTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             config.yml   | settings.ignore-admins   | settings: {ignore-admins: "false"}
+            config.yml   | settings.number-style    | settings: {number-style: "purple"}
             config.yml   | gui.rows                 | gui: {rows: four}
+            config.yml   | gui.refresh-interval     | gui: {refresh-interval: 0}
             config.yml   | gui.info-item.slot       | gui: {info-item: {slot: "3"}}
             config.yml   | gui.info-item.lore       | gui: {info-item: {lore: [ok, false]}}
             config.yml   | tracked-item-lore.lines  | tracked-item-lore: {lines: oops}
+            config.yml   | tracked-item-lore.owner-format | tracked-item-lore: {owner-format: "{name}"}
             config.yml   | broadcasts.enabled       | broadcasts: {enabled: "true"}
             messages.yml | prefix                   | prefix: false
             messages.yml | about                    | about: [1, 2]
             """)
-    void rejectsWrongTypesUsingTheShippedDefaults(String file, String key, String edit) throws IOException {
+    void rejectsInvalidEditsUsingTheShippedDefaults(String file, String key, String edit) throws IOException {
         assertTrue(config.reload());
         when(plugin.getResource(file)).thenAnswer(call -> getClass().getResourceAsStream("/" + file));
         Path target = folder.resolve(file);

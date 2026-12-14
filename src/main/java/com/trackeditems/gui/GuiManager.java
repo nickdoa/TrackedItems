@@ -43,16 +43,14 @@ public class GuiManager {
         this.keys = keys;
     }
 
-    /**
-     * Starts the once-per-second task that re-renders any open catalog menus so the
-     * "time since" values tick up live while a player is hovering an item.
-     */
-    public void startRefreshTask() {
+    /** Restart the live menu timer with the current interval. */
+    public synchronized void startRefreshTask() {
         stopRefreshTask();
-        cancelRefresh = plugin.getTasks().repeat(this::refreshOpenMenus, 20L, 20L);
+        long ticks = config.gui().refreshIntervalSeconds() * 20L;
+        cancelRefresh = plugin.getTasks().repeat(this::refreshOpenMenus, ticks, ticks);
     }
 
-    public void stopRefreshTask() {
+    public synchronized void stopRefreshTask() {
         if (cancelRefresh != null) {
             cancelRefresh.run();
             cancelRefresh = null;
@@ -240,7 +238,7 @@ public class GuiManager {
         TrackedItem.Ownership owner = record.getOwnership();
         boolean hasCurrent = owner.uuid() != null;
         String currentOwnerText = hasCurrent
-                ? "&a" + safe(owner.name())
+                ? settings.ownerFormat().replace("{player}", safe(owner.name()))
                 : settings.noneText();
         String currentTime = hasCurrent ? TimeUtil.since(owner.timestamp()) : "";
 
