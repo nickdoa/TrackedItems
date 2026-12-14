@@ -50,6 +50,8 @@ public class PluginConfig {
     // The original prompt suggested typing a chat message instead of running the command.
     private static final String OLD_RESET_PROMPT =
             "&fAre you sure you want to reset &nall&r &ftracked items? Type \"&aconfirm&f\" to confirm.";
+    private static final String OLD_RELOAD_ERROR =
+            "{prefix}&cReload failed. Your previous settings are still active. Check the server log.";
 
     private final TrackedItemsPlugin plugin;
 
@@ -72,20 +74,19 @@ public class PluginConfig {
     }
 
     /** (Re)reads config.yml and messages.yml from disk and caches values. */
-    public synchronized boolean reload() {
+    public boolean reload() {
+        return reloadWithError() == null;
+    }
+
+    /** Return a short diagnostic for the admin, or null on success. */
+    @Nullable
+    public synchronized String reloadWithError() {
         try {
             // Parse both files before changing the live settings or making a backup.
             LoadedFile configFile = readFile("config.yml");
             LoadedFile messagesFile = readFile("messages.yml");
             YamlConfiguration cfg = configFile.yaml();
             YamlConfiguration newMessages = messagesFile.yaml();
-            if (cfg.contains("broadcasts.enabled") && !cfg.isBoolean("broadcasts.enabled")) {
-                throw new InvalidConfigurationException("broadcasts.enabled must be true or false");
-            }
-            if (!newMessages.isList("about") || newMessages.getList("about").stream()
-                    .anyMatch(line -> !(line instanceof String))) {
-                throw new InvalidConfigurationException("messages.yml about must be a list of strings");
-            }
             GuiSettings gui = new GuiSettings(
                     ColorUtil.legacy(cfg.getString("gui.title", "&8Tracked Items")),
                     Math.clamp(cfg.getInt("gui.rows", 6), 2, 6),
@@ -118,10 +119,13 @@ public class PluginConfig {
             saveChanges(configFile);
             saveChanges(messagesFile);
             settings = next;
-            return true;
-        } catch (IOException | InvalidConfigurationException | IllegalArgumentException ex) {
+            return null;
+        } catch (InvalidConfigurationException ex) {
             plugin.getLogger().log(Level.SEVERE, "Failed to read TrackedItems settings", ex);
-            return false;
+            return ex.getMessage() == null ? "Check the YAML in the server log." : ex.getMessage();
+        } catch (IOException | IllegalArgumentException ex) {
+            plugin.getLogger().log(Level.SEVERE, "Failed to read TrackedItems settings", ex);
+            return "Could not load the settings. Check the server log.";
         }
     }
 
@@ -132,7 +136,11 @@ public class PluginConfig {
         }
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.options().parseComments(true);
-        yaml.load(file);
+        try {
+            yaml.load(file);
+        } catch (InvalidConfigurationException ex) {
+            throw new InvalidConfigurationException("Check the YAML syntax in " + name + ".", ex);
+        }
         int version = name.equals("config.yml") ? yaml.getInt("config-version", 0) : CONFIG_VERSION;
         boolean changed = false;
         InputStream resource = plugin.getResource(name);
@@ -146,12 +154,15 @@ public class PluginConfig {
                     yaml.set("reset-confirm", defaults.getString("reset-confirm"));
                     changed = true;
                 }
+                if (name.equals("messages.yml") && OLD_RELOAD_ERROR.equals(yaml.getString("reload-failed"))
+                        && defaults.isString("reload-failed")) {
+                    yaml.set("reload-failed", defaults.getString("reload-failed"));
+                    changed = true;
+                }
                 // Missing fields inherit both the value and the documentation in the jar.
                 for (String key : defaults.getKeys(true)) {
                     if (yaml.contains(key)) {
-                        if (defaults.isConfigurationSection(key) && !yaml.isConfigurationSection(key)) {
-                            throw new InvalidConfigurationException(name + " expects a section at " + key);
-                        }
+                        checkType(name, key, defaults, yaml);
                         continue;
                     }
                     if (defaults.isConfigurationSection(key)) {
@@ -166,6 +177,28 @@ public class PluginConfig {
             }
         }
         return new LoadedFile(file, yaml, version, changed);
+    }
+
+    // Bukkit getters silently substitute defaults for values of the wrong type.
+    // Check against the bundled YAML first so an incorrect edit never looks successful.
+    private static void checkType(String file, String key, YamlConfiguration defaults, YamlConfiguration yaml)
+            throws InvalidConfigurationException {
+        String expected;
+        if (defaults.isConfigurationSection(key) && !yaml.isConfigurationSection(key)) {
+            expected = "an indented section";
+        } else if (defaults.isInt(key) && !yaml.isInt(key)) {
+            expected = "a whole number without quotes";
+        } else if (defaults.isBoolean(key) && !yaml.isBoolean(key)) {
+            expected = "true or false without quotes";
+        } else if (defaults.isString(key) && !yaml.isString(key)) {
+            expected = "text in quotes";
+        } else if (defaults.isList(key) && (!(yaml.get(key) instanceof List<?> lines)
+                || lines.stream().anyMatch(line -> !(line instanceof String)))) {
+            expected = "a list of quoted lines or []";
+        } else {
+            return;
+        }
+        throw new InvalidConfigurationException("In " + file + ", set " + key + " to " + expected + ".");
     }
 
     /** Only replace a file after all settings have validated and the new file is complete. */

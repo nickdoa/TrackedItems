@@ -13,6 +13,8 @@ import org.bukkit.plugin.PluginDescriptionFile;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -100,6 +102,38 @@ class PluginConfigTest {
         assertEquals("Dropped {item}", config.getDeathBroadcast());
         assertEquals(partial, Files.readString(folder.resolve("config.yml")));
         assertEquals("about: 'not a list'\n", Files.readString(folder.resolve("messages.yml")));
+    }
+
+    @Test
+    void invalidYamlPointsToTheFileAndKeepsWorkingSettings() throws IOException {
+        assertTrue(config.reload());
+        Files.writeString(folder.resolve("messages.yml"), "about: [");
+        assertTrue(config.reloadWithError().contains("messages.yml"));
+        assertEquals("§aCustom", config.message("prefix"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            config.yml   | settings.ignore-admins   | settings: {ignore-admins: "false"}
+            config.yml   | gui.rows                 | gui: {rows: four}
+            config.yml   | gui.info-item.slot       | gui: {info-item: {slot: "3"}}
+            config.yml   | gui.info-item.lore       | gui: {info-item: {lore: [ok, false]}}
+            config.yml   | tracked-item-lore.lines  | tracked-item-lore: {lines: oops}
+            config.yml   | broadcasts.enabled       | broadcasts: {enabled: "true"}
+            messages.yml | prefix                   | prefix: false
+            messages.yml | about                    | about: [1, 2]
+            """)
+    void rejectsWrongTypesUsingTheShippedDefaults(String file, String key, String edit) throws IOException {
+        assertTrue(config.reload());
+        when(plugin.getResource(file)).thenAnswer(call -> getClass().getResourceAsStream("/" + file));
+        Path target = folder.resolve(file);
+        Files.writeString(target, edit);
+        String error = config.reloadWithError();
+        assertNotNull(error);
+        assertTrue(error.contains(file) && error.contains(key), error);
+        assertEquals("§aCustom", config.message("prefix"));
+        assertEquals("Dropped {item}", config.getDeathBroadcast());
+        assertEquals(edit, Files.readString(target));
     }
 
     @Test

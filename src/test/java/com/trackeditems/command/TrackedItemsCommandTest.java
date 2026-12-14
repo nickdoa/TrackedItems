@@ -41,6 +41,15 @@ class TrackedItemsCommandTest {
     }
 
     @Test
+    void reloadReportsTheInvalidSettingToTheAdmin() {
+        String problem = "In config.yml, set gui.rows to a whole number without quotes.";
+        when(config.reloadWithError()).thenReturn(problem);
+        handler.onCommand(sender, command, "ti", new String[]{"reload"});
+        verify(config).send(sender, "reload-failed", "{error}", problem);
+        verifyNoInteractions(tracking);
+    }
+
+    @Test
     void originalOwnerCannotBeUsedAfterTransfer() {
         remove("Alex", "12");
         verify(config).send(sender, "remove-owner-mismatch", "{id}", "12", "{player}", "Alex");

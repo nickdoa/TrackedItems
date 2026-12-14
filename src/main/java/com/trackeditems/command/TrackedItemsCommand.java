@@ -162,8 +162,9 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             config.send(sender, "no-permission");
             return;
         }
-        if (!config.reload()) {
-            config.send(sender, "reload-failed");
+        String error = config.reloadWithError();
+        if (error != null) {
+            config.send(sender, "reload-failed", "{error}", error);
             return;
         }
         gui.closeOpenMenus();

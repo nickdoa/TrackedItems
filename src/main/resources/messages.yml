@@ -39,8 +39,9 @@ reset-confirm: "{prefix}&cClear all {count} records? Run &e/ti reset confirm &ct
 reset-done: "{prefix}&aRemoved &e{count} &atracked item(s). Their numbers stay retired."
 
 # /ti reload
+# {error} explains which file or setting needs attention.
 reloaded: "{prefix}&aReloaded config.yml and messages.yml."
-reload-failed: "{prefix}&cReload failed. Your previous settings are still active. Check the server log."
+reload-failed: "{prefix}&c{error} &7Your previous settings are still active."
 
 # Shown when a player clicks an unavailable arrow. To hide those arrows,
 # set gui.hide-arrows-when-unavailable to true in config.yml.
