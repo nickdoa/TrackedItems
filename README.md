@@ -1,146 +1,143 @@
-# TrackedItems
+[![TrackedItems — Give your rarest items a history](docs/images/tracked-items.jpg)](https://www.spigotmc.org/resources/tracked-items-track-legendary-items-across-your-server.141458/)
 
-TrackedItems gives each marked item a unique number and lists it in a
-paginated catalog. Players can open `/ti` to see who first obtained an item
-and who owns it now.
+<p align="center">
+  <em>For Factions, Survival, Lifesteal, Prison, and competitive PvP servers.</em>
+</p>
 
-## Server support
+<p align="center">
+  <a href="https://www.spigotmc.org/resources/tracked-items-track-legendary-items-across-your-server.141458/"><strong>Download on SpigotMC</strong></a>
+  &nbsp; · &nbsp; <a href="src/main/resources/config.yml">Configuration</a>
+  &nbsp; · &nbsp; <a href="src/main/resources/messages.yml">Messages</a>
+</p>
 
-Use the same JAR on **Spigot, Paper, Purpur, and Folia**. All four were tested
-on **Minecraft 1.21.11 with Java 21**. Put the JAR in `plugins/` and restart
-the server. No extra plugins are required.
+![Every item has a story. A numbered sword in the catalog shows its first and current owners alongside the original enchantments.](docs/images/item-story.png)
 
-| Server | What to expect |
+<details>
+<summary><strong>Preview the in-game catalog</strong></summary>
+
+![The Tracked Items menu with navigation arrows and the information book](docs/images/catalog-preview.png)
+
+</details>
+
+## ![Features](docs/images/features.jpg)
+
+- **Unique item numbers** — Two players can win the same crate reward and still tell their copies apart.
+- **Live catalog** — Open `/ti` to browse every numbered item. The menu updates while you’re looking at it.
+- **Original and current owners** — See who claimed an item first, who has it now, and how long each has had it.
+- **Death announcements** — When a tracked item drops on death, players can hover over its name in chat.
+- **Persistent records** — The catalog and the next available number survive restarts in `data.yml`.
+- **Custom menus and messages** — Change the title, buttons, colors, lore, command replies, and help text.
+- **Admin protection** — Staff can prepare rewards without accidentally claiming them.
+
+## ![How it works](docs/images/how-it-works.jpg)
+
+1. Hold a reward in your main hand and run `/ti mark`. This makes it a template.
+2. Put the marked item in a crate, give it away at an event, or hand it to a player.
+3. When the first eligible player receives it, the item gets a number such as **[#1]**. Stacks get individual numbers once split into single items.
+4. Run `/ti` and hover over the reward. The catalog adds ownership details below its original lore. The lore on the item itself stays intact.
+5. Trade it to another player. The current owner changes and the first owner stays on record.
+
+## ![Commands](docs/images/commands.jpg)
+
+Use `/ti` or `/trackeditems`.
+
+| Command | What it does |
 | --- | --- |
-| Spigot | Pickups and inventory actions trigger tracking. Items placed directly into a slot by another plugin may wait until the next scan (30 seconds by default). Death messages show a text tooltip with the item name, visible enchantments, and lore. |
-| Paper and Purpur | Slot changes also trigger tracking. Death messages use the native item preview, and the plugin checks the server's list of items kept on death. |
-| Folia | The same Paper features work across regions. Each player's region handles inventory changes and catalog updates. Cleanup in other regions can take another tick. |
+| `/ti` | Open the catalog. |
+| `/ti mark` | Mark the held item as a template. |
+| `/ti unmark` | Clear the held template or remove its number and catalog entry. You keep the item. |
+| `/ti remove <player> <id>` | Remove one record after checking its current owner. Tab completes owners and numbers. |
+| `/ti reset` | Show the confirmation prompt. Run `/ti reset confirm` to clear the entire catalog. |
+| `/ti reload` | Reload both settings files and close open catalogs. |
+| `/ti about` | Show plugin details and command help. |
 
-### Moving a catalog from Paper to Spigot
+<details>
+<summary>Removing a dropped item or resetting the catalog</summary>
 
-1. Stop the server and back up `plugins/TrackedItems/`, including `data.yml`.
-2. If you used the older Paper-only JAR, install the new JAR on Paper first.
-   Start the server, wait for TrackedItems to load, then shut it down normally.
-   This saves a Spigot-readable preview alongside each original Paper snapshot.
-3. Copy the updated plugin folder and JAR to Spigot on the same Minecraft
-   version. Start the server and check the names, lore, and owners in `/ti`.
+Use `/ti remove Alex #12` if Alex owns item 12. If the item is on the ground, use `/ti remove - 12`.
 
-If you skip the conversion, Spigot keeps the old numbers and ownership records
-but displays a paper icon for previews it cannot read. You can still run the
-catalog through the new JAR on Paper to convert those previews.
+Removal and reset clear the numbers on items held by online players. Copies in containers or offline inventories may still show an old number. Retired numbers are never assigned again.
 
----
+</details>
 
-## How it works
+## ![Permissions](docs/images/permissions.jpg)
 
-1. An admin holds an item and runs `/ti mark`. This only flags the item as a
-   **template** (stored on the item via the PersistentDataContainer — *not* lore).
-   It does **not** appear in the catalog yet.
-2. When a **non-admin** player obtains that marked item (from a crate plugin,
-   trade, drop, etc.) the plugin assigns it the next unique number, prefixes the
-   item name with `&6&l[#<number>] `, and adds it to the catalog. A marked stack
-   remains a template until split into single items. Each single item gets its own number.
-3. The catalog GUI (`/ti`) shows each tracked item with its original name & lore
-   plus an appended block listing the original owner, current owner and the time
-   since each obtained it. This appended info is **GUI-only** — it is never added
-   to the real item.
-4. The plugin checks ownership on inventory changes, pickups, container closes,
-   login, and periodic scans. Multiple events in one tick share a player scan
-   and catalog changes are saved in batches.
-5. A death broadcast includes a hoverable preview for each tracked drop.
-   The plugin skips deaths with `keepInventory` and items removed from the
-   event's drop list.
+| Permission | Default | Access |
+| --- | --- | --- |
+| `trackeditems.use` | Everyone | Open the catalog. |
+| `trackeditems.admin` | Operators | Mark, unmark, remove, reset, and reload. |
 
----
+Anyone can use `/ti about`. By default, players with `trackeditems.admin` are skipped during ownership scans.
 
-## Commands
+## ![Requirements](docs/images/requirements.jpg)
 
-| Command          | Description                                        | Permission            |
-|------------------|----------------------------------------------------|-----------------------|
-| `/ti`            | Open the tracked items catalog GUI                 | `trackeditems.use`    |
-| `/trackeditems`  | Alias of `/ti`                                     | `trackeditems.use`    |
-| `/ti mark`       | Mark the held item as a tracked template           | `trackeditems.admin`  |
-| `/ti unmark`     | Clear the held template or remove the held item's number and catalog record | `trackeditems.admin` |
-| `/ti remove <player> <id>` | Remove a record by current owner and number. Use `-` for an unowned item. Tab completion lists valid owners and IDs. | `trackeditems.admin` |
-| `/ti reset [confirm]` | Clear all catalog records. The next number stays unique. | `trackeditems.admin` |
-| `/ti reload`     | Reload `config.yml` and `messages.yml`             | `trackeditems.admin`  |
-| `/ti about`      | Show plugin info and command help                  | *(none)*              |
+- **Spigot, Paper, Purpur, or Folia 1.21.11** with **Java 21**
+- **Paper 26.1.2, 26.2, or 26.3** with **Java 25**
+- One JAR with no extra plugins. See below for the earlier 1.21 builds we tested.
 
-For example, `/ti remove Alex #12` works only if Alex currently owns item 12.
-If the item has been dropped and has no owner, use `/ti remove - 12`.
-Removal and reset clean items held by online players. Copies in containers or
-offline inventories can still show their old numbers, but those numbers stay
-retired and cannot claim new records.
+<details>
+<summary>Tested versions and server differences</summary>
 
-## Permissions
+| Server | Minecraft versions tested with the current source | Java |
+| --- | --- | --- |
+| Paper | 1.21, 1.21.1, 1.21.4, 1.21.8, 1.21.10, 1.21.11 | 21 |
+| Spigot, Purpur, Folia | 1.21.11 | 21 |
+| Paper | 26.1.2, 26.2, 26.3 | 25 |
 
-| Permission           | Default | Description                                  |
-|----------------------|---------|----------------------------------------------|
-| `trackeditems.use`   | `true`  | Open the catalog GUI                          |
-| `trackeditems.admin` | `op`    | Use `mark`, `unmark`, `remove`, `reset`, `reload` |
+The shared plugin code also passed API checks against every Spigot version from 1.21 through 1.21.11. The table lists only versions tested on a running server. Servers below 1.21 cannot load this build.
 
----
+On Spigot, direct grants from other plugins may take until the next scan to appear. Death messages show a text tooltip with the name, visible enchantments, and lore. Paper and its forks provide native item previews and extra inventory events. On Folia, cleanup in another region may take an extra tick.
 
-## Configuration
+</details>
 
-- **`config.yml`** — scan interval, ignore-admins toggle, GUI title/rows, filler
-  pane, info book, next/previous arrows (material, slot, name, lore), the
-  appended tracked-item GUI lore format, and the death broadcast format.
-- **`messages.yml`** — all chat messages (supports a `{prefix}` placeholder).
+## ![Installation](docs/images/installation.jpg)
 
-Colour codes use the legacy `&` format and are translated automatically.
-Run `/ti reload` after editing. A successful reload closes open catalogs.
-The GUI uses 2–6 rows, with navigation controls in distinct slots on the last
-row. If either settings file contains invalid YAML, reload keeps the active settings.
+1. [Download TrackedItems from SpigotMC](https://www.spigotmc.org/resources/tracked-items-track-legendary-items-across-your-server.141458/) or build from source below for the latest settings and compatibility fixes.
+2. Place the JAR in your server’s `plugins/` folder and restart.
+3. Open `plugins/TrackedItems/`. Edit [config.yml](src/main/resources/config.yml) for tracking, menus, and announcements. Edit [messages.yml](src/main/resources/messages.yml) for chat and help text.
+4. Run `/ti reload`. Hold an item, run `/ti mark`, and give it to a player without admin permissions.
 
-Keep `data.yml` with the server backups. If the plugin cannot load this file
-or finds invalid record IDs or owner UUIDs, it stops loading to protect the
-catalog. Correct the file or restore a backup before restarting.
+<details>
+<summary>Customize the catalog and silence death announcements</summary>
 
-The default scan settings are shown below.
+In the current source build, edit the matching entries in `config.yml`. Keep the rest of the file. This example shows 27 items per page, hides unavailable arrows, and continues tracking dropped items silently.
 
 ```yaml
-settings:
-  scan-interval: 30      # seconds between safety-net inventory scans
-  ignore-admins: true    # admins obtaining marked items are ignored
+gui:
+  title: "&6&lServer Relics"
+  rows: 4
+  hide-arrows-when-unavailable: true
+
+broadcasts:
+  enabled: false
 ```
 
----
+Use spaces for indentation and keep colored text in quotes. Change `prefix` and the `about` list in `messages.yml` to match your server. If either file contains invalid YAML, the plugin keeps the last working settings.
 
-## Building
+</details>
 
-Use **JDK 21**. The Gradle wrapper downloads Gradle 8.14.3 on first use.
-Shared code and tests compile against Spigot. The build compiles the
-Paper-specific classes in `src/paper/java` separately and includes them in
-the same JAR.
+<details>
+<summary>Move an older Paper catalog to Spigot</summary>
+
+1. Stop the server and back up the whole `plugins/TrackedItems/` folder, including `data.yml`.
+2. If you used the original Paper-only plugin, start the new JAR on Paper first. Wait for the catalog to load, then shut the server down normally. This adds a Spigot-readable preview to each old Paper snapshot.
+3. Copy the updated folder and JAR to Spigot on the same Minecraft version. Check the names, lore, and owners in `/ti`.
+
+Skipping conversion leaves the IDs and owners intact, but Spigot displays a paper icon for unreadable previews. You can still convert them on Paper later. If `data.yml` is damaged, restore a backup before restarting.
+
+</details>
+
+<details>
+<summary>Build and test the current source</summary>
+
+Use JDK 21. On Windows, the included script downloads Gradle 8.14.3 on first use.
 
 ```bat
 gradlew.bat build
 ```
 
-The build runs the regression tests and writes the plugin to
+With Gradle 8.14.3 installed, use `gradle build` on other platforms. The build runs the tests and produces `build/libs/TrackedItems-1.0.0.jar`.
 
-```
-build/libs/TrackedItems-1.0.0.jar
-```
+For a quick in-game check, transfer a numbered item between players, verify both owners in the catalog, then restart and check again. On Folia, try removing an item held by someone in another region.
 
----
-
-## In-game testing
-
-1. As an admin, hold any item and run `/ti mark`.
-2. Give the item to a **non-admin** player (or have them pull it from a crate).
-3. Confirm the item name gains a `&6&l[#N] ` prefix.
-4. Run `/ti` and confirm the item appears in the catalog.
-5. Confirm the original owner and current owner display correctly.
-6. Transfer the item to another player and re-open `/ti`; the current owner
-   should update (with `time since obtained`).
-7. Kill the player and confirm the broadcast appears **only** if the item
-   actually drops (test once with keepInventory on and once off).
-8. Hover the item name in the broadcast to confirm the item preview.
-9. Edit `config.yml`/`messages.yml` and run `/ti reload` to confirm a clean
-   reload.
-10. On Folia, have two players in distant regions receive marked items at
-    the same time. Check that the numbers differ, then remove one item from
-    the other region with `/ti remove <owner> <id>`. Confirm that only the
-    selected item loses its prefix and that the other survives a restart.
+</details>
