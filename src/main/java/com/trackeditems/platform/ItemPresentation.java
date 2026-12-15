@@ -51,7 +51,19 @@ public class ItemPresentation {
             meta.setDisplayName(original != null && original.hasDisplayName() ? original.getDisplayName() : null);
         } else if (meta.hasDisplayName()) {
             // A retired copy can come back from storage after its snapshot is gone.
-            meta.setDisplayName(meta.getDisplayName().replaceFirst("^(?:§.)*\\[#" + id + "\\] (?:§r)?", ""));
+            String name = meta.getDisplayName();
+            String prefix = "[#" + id + "] ";
+            int offset = 0;
+            for (int i = 0; i < prefix.length(); i++) {
+                // Gradients may put an RGB sequence and formatting before every character.
+                while (offset + 1 < name.length() && name.charAt(offset) == '§') {
+                    offset += 2;
+                }
+                if (offset >= name.length() || name.charAt(offset++) != prefix.charAt(i)) {
+                    return;
+                }
+            }
+            meta.setDisplayName(name.substring(name.startsWith("§r", offset) ? offset + 2 : offset));
         }
     }
 

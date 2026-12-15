@@ -1,8 +1,11 @@
 package com.trackeditems.platform;
 
+import com.trackeditems.util.ColorUtil;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.inventory.ItemStack;
@@ -15,7 +18,8 @@ import java.util.function.Consumer;
 
 /** Only loaded on Paper and its forks, including Folia. */
 public final class PaperItemPresentation extends ItemPresentation {
-    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacyAmpersand();
+    private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
+            .hexColors().useUnusualXRepeatedCharacterHexFormat().build();
     private static final boolean HAS_EFFECTIVE_NAME = PaperPlatform.hasItemMethod("effectiveName");
 
     // Early Paper 1.21 builds support component names but lack effectiveName().
@@ -34,7 +38,7 @@ public final class PaperItemPresentation extends ItemPresentation {
     }
 
     private Component styled(String text) {
-        return LEGACY.deserialize(text).decoration(TextDecoration.ITALIC, false);
+        return LEGACY.deserialize(ColorUtil.legacy(text)).decoration(TextDecoration.ITALIC, false);
     }
 
     @Override
@@ -56,9 +60,26 @@ public final class PaperItemPresentation extends ItemPresentation {
             ItemMeta original = snapshot.getItemMeta();
             meta.displayName(original == null ? null : original.displayName());
         } else if (meta.hasDisplayName()) {
-            meta.displayName(meta.displayName().replaceText(text -> text.match("^\\[#" + id + "\\] ")
-                    .once().replacement(Component.empty())));
+            meta.displayName(withoutPrefix(meta.displayName(), "[#" + id + "] "));
         }
+    }
+
+    private static Component withoutPrefix(Component name, String prefix) {
+        // An intact wrapper lets us recover the exact component, including translatable names.
+        List<Component> children = name.children();
+        if (name instanceof TextComponent text && text.content().isEmpty() && children.size() == 2
+                && PlainTextComponentSerializer.plainText().serialize(children.getFirst()).equals(prefix)) {
+            return children.getLast();
+        }
+        // Some servers merge adjacent runs. A gradient can still span several text components.
+        StringBuilder found = new StringBuilder();
+        Component stripped = name.replaceText(config -> config.match("(?s)^.+").replacement((match, builder) -> {
+            String value = match.group();
+            int take = Math.min(value.length(), prefix.length() - found.length());
+            found.append(value, 0, take);
+            return builder.content(value.substring(take));
+        }));
+        return prefix.contentEquals(found) ? stripped : name;
     }
 
     @Override
