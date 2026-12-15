@@ -7,6 +7,7 @@
 <p align="center">
   <a href="https://www.spigotmc.org/resources/tracked-items-track-legendary-items-across-your-server.141458/"><strong>Download on SpigotMC</strong></a>
   &nbsp; · &nbsp; <a href="src/main/resources/config.yml">Configuration</a>
+  &nbsp; · &nbsp; <a href="src/main/resources/guis.yml">Catalog</a>
   &nbsp; · &nbsp; <a href="src/main/resources/messages.yml">Messages</a>
 </p>
 
@@ -26,7 +27,9 @@
 - **Original and current owners** — See who claimed an item first, who has it now, and how long each has had it.
 - **Death announcements** — When a tracked item drops on death, players can hover over its name in chat.
 - **Persistent records** — The catalog and the next available number survive restarts in `data.yml`.
-- **Custom menus and messages** — Change the title, buttons, colors, lore, command replies, and help text.
+- **Custom catalog** — Choose the slots for items, buttons, and decorations. Show the current page and item count in button names or lore.
+- **Colors and gradients** — Style new item numbers, titles, lore, and chat with two-color gradients, hex colors, or familiar `&` codes.
+- **Optional sounds** — Play a sound when a player earns a number, opens the menu, changes page, or clicks an unavailable arrow.
 - **Admin protection** — Staff can prepare rewards without accidentally claiming them.
 
 ## ![How it works](docs/images/how-it-works.jpg)
@@ -48,7 +51,7 @@ Use `/ti` or `/trackeditems`.
 | `/ti unmark` | Clear the held template or remove its number and catalog entry. You keep the item. |
 | `/ti remove <player> <id>` | Remove one record after checking its current owner. Tab completes owners and numbers. |
 | `/ti reset` | Show the confirmation prompt. Run `/ti reset confirm` to clear the entire catalog. |
-| `/ti reload` | Reload both settings files and close open catalogs. |
+| `/ti reload` | Reload all three settings files and close open catalogs. |
 | `/ti about` | Show plugin details and command help. |
 
 <details>
@@ -94,36 +97,59 @@ On Spigot, direct grants from other plugins may take until the next scan to appe
 
 1. [Download TrackedItems from SpigotMC](https://www.spigotmc.org/resources/tracked-items-track-legendary-items-across-your-server.141458/) or build from source below for the latest settings and compatibility fixes.
 2. Place the JAR in your server’s `plugins/` folder and restart.
-3. Open `plugins/TrackedItems/`. Edit [config.yml](src/main/resources/config.yml) for tracking, menus, and announcements. Edit [messages.yml](src/main/resources/messages.yml) for chat and help text.
+3. Open `plugins/TrackedItems/` and edit the files below. Keep `data.yml` in your server backups. It holds the item records and the next number.
 4. Run `/ti reload`. Hold an item, run `/ti mark`, and give it to a player without admin permissions.
 
-<details>
-<summary>Customize the catalog and silence death announcements</summary>
+| File | What you can change |
+| --- | --- |
+| [config.yml](src/main/resources/config.yml) | Number style, inventory checks, excluded worlds and game modes, death announcements, and sounds |
+| [guis.yml](src/main/resources/guis.yml) | Title, rows, item slots, decorations, buttons, refresh interval, and ownership lore |
+| [messages.yml](src/main/resources/messages.yml) | Chat prefix, command replies, error messages, and `/ti about` |
 
-Edit the matching entries in `config.yml` and keep the other settings. This example gives new items bold pink numbers, shows 27 items per page, and continues tracking drops silently.
+**Upgrading to 1.1.0?** Replace the old JAR and restart. On first load, TrackedItems backs up your old `config.yml` (for example, `config-backup-v3.yml`) and moves `gui` and `tracked-item-lore` into `guis.yml`. If you already have a `guis.yml`, its values take priority. Your existing numbered items keep their styling.
+
+<details>
+<summary>Give new numbers a gradient and customize the catalog</summary>
+
+Edit the matching keys in each file. Keep the rest of your settings and use spaces for indentation. Quote text, including hex colors, and leave numbers and booleans unquoted.
+
+**In `config.yml`**, use just the opening gradient tag for item numbers. The plugin adds the number and closes the gradient automatically. This example also plays a sound when someone receives a new number.
 
 ```yaml
 settings:
-  number-style: "&d&l"
+  number-style: "&l<gradient:#FF7A00:#FFD166>"
 
-gui:
-  title: "&6&lServer Relics"
-  rows: 4
-  refresh-interval: 3
-  hide-arrows-when-unavailable: true
-
-tracked-item-lore:
-  owner-format: "&b<{player}>"
-
-broadcasts:
-  enabled: false
+sounds:
+  assigned: "minecraft:entity.player.levelup"
 ```
 
-The menu now refreshes every three seconds. Inventory scans keep their own schedule. Existing items keep their number style. The [slot guide in config.yml](src/main/resources/config.yml) shows where to put the arrows and info book for each menu size.
+**In `guis.yml`**, this layout shows 14 items per page, adds a border, and puts a page counter on the book. Slot numbers start at zero in the top left. Each row has nine slots.
 
-Use spaces for indentation, quote text, and leave numbers and booleans unquoted. Change `prefix` and the `about` list in `messages.yml` to match your server. Save and run `/ti reload`. If an edit fails validation, your last working settings stay active.
+```yaml
+gui:
+  title: "<gradient:#FF7A00:#FFD166><b>Server Relics</b></gradient>"
+  rows: 4
+  item-slots: ["10-16", "19-25"]
+  decorations:
+    border:
+      slots: ["0-8"]
+      material: ORANGE_STAINED_GLASS_PANE
+      name: " "
+      glow: true
+  info-item:
+    slot: 31
+    name: "&ePage {page} of {pages} &7({total} items)"
+```
 
-On upgrade, TrackedItems backs up older configurations in the plugin folder (for example, `config-backup-v2.yml`). It fills in missing settings while keeping your custom values and comments.
+**In `messages.yml`**, use a matching chat prefix or set it to `""` to hide it.
+
+```yaml
+prefix: "<gradient:#FF7A00:#FFD166><b>Relics</b></gradient> &7» &r"
+```
+
+Use `&#55FFFF` or `<#55FFFF>` for a single color. Each gradient takes two hex colors and stays on one line. A span that would exceed 256 gradient characters on a line uses its first color. In death announcements, keep the hoverable `{item}` outside the gradient.
+
+Save and run `/ti reload`. A successful reload closes open menus. If a setting fails validation, your previous settings stay active. Fix the reported issue and run the command again.
 
 </details>
 
@@ -147,7 +173,7 @@ Use JDK 21. On Windows, the included script downloads Gradle 8.14.3 on first use
 gradlew.bat build
 ```
 
-With Gradle 8.14.3 installed, use `gradle build` on other platforms. The build runs the tests and produces `build/libs/TrackedItems-1.0.0.jar`.
+With Gradle 8.14.3 installed, use `gradle build` on other platforms. The build runs the tests and produces `build/libs/TrackedItems-1.1.0.jar`.
 
 For a quick in-game check, transfer a numbered item between players, verify both owners in the catalog, then restart and check again. On Folia, try removing an item held by someone in another region.
 
