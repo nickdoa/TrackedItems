@@ -17,16 +17,10 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
-/**
- * Builds and opens the Tracked Items catalog GUI. The catalog is paginated:
- * every row except the last shows tracked items, and the last row holds the
- * navigation (previous / info book / next).
- */
+/** Builds and opens the paginated Tracked Items catalog. */
 public class GuiManager {
 
     private final TrackedItemsPlugin plugin;
@@ -84,106 +78,84 @@ public class GuiManager {
 
     private void openOwned(Player player, int page) {
         PluginConfig.GuiSettings settings = config.gui();
-        int size = settings.rows() * 9;
-        int lastRowStart = size - 9;
-        NavigationSlots slots = NavigationSlots.resolve(lastRowStart, settings.infoItem().slot,
-                settings.nextPage().slot, settings.previousPage().slot);
-
-        // The first render sets the actual page and draws both arrows.
-        TrackedItemsHolder holder = new TrackedItemsHolder(settings, slots.info(), slots.next(), slots.previous());
-        Inventory inv = Bukkit.createInventory(holder, size, settings.title());
+        TrackedItemsHolder holder = new TrackedItemsHolder(settings);
+        Inventory inv = Bukkit.createInventory(holder, settings.rows() * 9, settings.title());
         holder.setInventory(inv);
-
-        // Fill the navigation row with filler panes.
-        ItemStack filler = buildSpecItem(settings.filler());
-        for (int slot = lastRowStart; slot < size; slot++) {
-            inv.setItem(slot, filler);
-        }
-
-        // Info book.
-        inv.setItem(slots.info(), buildSpecItem(settings.infoItem()));
-
         showPage(holder, page);
-        player.openInventory(inv);
+        if (player.openInventory(inv) != null) {
+            config.playSound(player, "open");
+        }
     }
 
     void showPage(TrackedItemsHolder holder, int page) {
         renderPage(holder, page, null);
     }
 
-    private void renderPage(TrackedItemsHolder holder, int page, @Nullable Map<TrackedItem, ItemStack> previews) {
+    private void renderPage(TrackedItemsHolder holder, int requested, @Nullable Map<TrackedItem, ItemStack> previews) {
         Inventory inv = holder.getInventory();
-        int capacity = inv.getSize() - 9;
+        CatalogLayout layout = holder.settings.layout();
         List<TrackedItem> all = data.getAllSorted();
-        int lastPage = Math.max(0, all.size() - 1) / capacity;
-        page = Math.clamp(page, 0, lastPage);
-        boolean hasNext = page < lastPage;
-        if (holder.getPage() != page || holder.hasNext() != hasNext) {
-            holder.setPage(page, hasNext);
-            placeArrow(holder, holder.getNextSlot(), hasNext, holder.settings.nextPage());
-            placeArrow(holder, holder.getPrevSlot(), holder.hasPrev(), holder.settings.previousPage());
+        CatalogLayout.Page page = layout.page(requested, all.size());
+        if (holder.updatePage(page)) {
+            renderControls(holder, page);
         }
 
-        int start = page * capacity;
-        holder.snapshots.keySet().retainAll(all.subList(start, Math.min(start + capacity, all.size())));
-        for (int i = 0; i < capacity; i++) {
-            int index = start + i;
-            if (index < all.size()) {
-                TrackedItem record = all.get(index);
+        int start = page.index() * layout.capacity();
+        List<TrackedItem> visible = all.subList(start, start + Math.min(layout.capacity(), all.size() - start));
+        holder.snapshots.keySet().retainAll(visible);
+        for (int i = 0; i < layout.capacity(); i++) {
+            int slot = layout.itemSlots().get(i);
+            if (i < visible.size()) {
+                TrackedItem record = visible.get(i);
                 ItemStack display = previews == null ? buildTrackedDisplay(holder, record)
                         : previews.computeIfAbsent(record, entry -> buildTrackedDisplay(holder, entry));
-                inv.setItem(i, display);
+                inv.setItem(slot, display);
             } else {
-                inv.setItem(i, null);
+                inv.setItem(slot, null);
             }
         }
     }
 
-    private void placeArrow(TrackedItemsHolder holder, int slot, boolean available, PluginConfig.GuiItemSpec arrow) {
-        holder.getInventory().setItem(slot, buildSpecItem(available || !holder.settings.hideArrowsWhenUnavailable()
-                ? arrow : holder.settings.filler()));
+    private void renderControls(TrackedItemsHolder holder, CatalogLayout.Page page) {
+        Inventory inv = holder.getInventory();
+        PluginConfig.GuiSettings settings = holder.settings;
+        CatalogLayout layout = settings.layout();
+        ItemStack filler = buildSpecItem(settings.filler(), page);
+        for (int slot : layout.fillerSlots()) {
+            inv.setItem(slot, filler);
+        }
+        for (PluginConfig.GuiItemSpec spec : settings.decorations()) {
+            ItemStack decoration = buildSpecItem(spec, page);
+            for (int slot : spec.slots) {
+                inv.setItem(slot, decoration);
+            }
+        }
+
+        boolean showDisabled = !settings.hideArrowsWhenUnavailable();
+        inv.setItem(layout.info(), buildSpecItem(settings.infoItem(), page));
+        inv.setItem(layout.next(), holder.hasNext() || showDisabled
+                ? buildSpecItem(settings.nextPage(), page) : filler);
+        inv.setItem(layout.previous(), holder.hasPrev() || showDisabled
+                ? buildSpecItem(settings.previousPage(), page) : filler);
     }
 
-    record NavigationSlots(int info, int next, int previous) {
-        static NavigationSlots resolve(int rowStart, int info, int next, int previous) {
-            // Reserve explicit choices before placing automatic controls. First choice wins ties.
-            Set<Integer> used = new HashSet<>();
-            info = reserve(info, rowStart, used);
-            next = reserve(next, rowStart, used);
-            previous = reserve(previous, rowStart, used);
-
-            if (info == -1) {
-                info = available(rowStart + 4, rowStart, used);
-            }
-            if (next == -1) {
-                next = available(info + 1, rowStart, used);
-            }
-            if (previous == -1) {
-                previous = available(info - 1, rowStart, used);
-            }
-            return new NavigationSlots(info, next, previous);
+    @Nullable
+    private ItemStack buildSpecItem(PluginConfig.GuiItemSpec spec, CatalogLayout.Page page) {
+        if (spec.material.isAir()) {
+            return null;
         }
-
-        private static int reserve(int slot, int rowStart, Set<Integer> used) {
-            return slot >= rowStart && slot < rowStart + 9 && used.add(slot) ? slot : -1;
-        }
-
-        private static int available(int preferred, int rowStart, Set<Integer> used) {
-            int slot = rowStart + Math.floorMod(preferred - rowStart, 9);
-            while (!used.add(slot)) {
-                slot = rowStart + (slot - rowStart + 1) % 9;
-            }
-            return slot;
-        }
-    }
-
-    /** Builds a simple decorative GUI item from a config spec. */
-    private ItemStack buildSpecItem(PluginConfig.GuiItemSpec spec) {
-        ItemStack item = new ItemStack(spec.material);
+        ItemStack item = new ItemStack(spec.material, spec.amount);
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
-            ColorUtil.text().displayName(meta, spec.name == null || spec.name.isBlank() ? "" : spec.name);
-            ColorUtil.text().appendLore(meta, spec.lore);
+            if (spec.customModelData != null) {
+                meta.setCustomModelData(spec.customModelData);
+            }
+            if (spec.glow != null) {
+                meta.setEnchantmentGlintOverride(spec.glow);
+            }
+            String name = spec.name == null || spec.name.isBlank() ? "" : page.format(spec.name);
+            ColorUtil.text().displayName(meta, name);
+            ColorUtil.text().appendLore(meta, spec.lore.stream().map(page::format).toList());
             item.setItemMeta(meta);
         }
         return item;

@@ -6,7 +6,11 @@ import com.trackeditems.data.TrackedItem;
 import com.trackeditems.platform.ServerPlatform;
 import com.trackeditems.tracking.TrackingManager;
 import com.trackeditems.util.ItemKeys;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.PluginDescriptionFile;
@@ -44,15 +48,17 @@ class PluginConfigTest {
         when(description.getVersion()).thenReturn("1.2");
         when(description.getAuthors()).thenReturn(List.of("Alex", "Steve"));
         resource("config.yml", """
-                config-version: 3
-                gui:
-                  info-item:
-                    name: Catalog
-                    lore: [Default]
+                config-version: 4
                 broadcasts:
                   # Announce drops
                   enabled: true
                   death-drop: 'Dropped {item}'
+                """);
+        resource("guis.yml", """
+                gui:
+                  info-item:
+                    name: Catalog
+                    lore: [Default]
                 """);
         resource("messages.yml", """
                 prefix: '&6Default'
@@ -70,6 +76,7 @@ class PluginConfigTest {
     @Test
     void upgradesAnOlderCatalogWithDocumentedDefaultsAndKeepsTheOriginalBackup() throws IOException {
         when(plugin.getResource("config.yml")).thenAnswer(call -> getClass().getResourceAsStream("/config.yml"));
+        when(plugin.getResource("guis.yml")).thenAnswer(call -> getClass().getResourceAsStream("/guis.yml"));
         // Empty materials select the built-in defaults without requiring a live server registry.
         String old = """
                 config-version: 2
@@ -78,6 +85,7 @@ class PluginConfigTest {
                   scan-interval: 30
                   ignore-admins: false
                 gui:
+                  # Keep the team name
                   title: "&bTrophies"
                   rows: 4
                   info-item: {material: "", lore: []}
@@ -97,12 +105,17 @@ class PluginConfigTest {
         assertEquals(1, config.gui().refreshIntervalSeconds());
         String upgraded = Files.readString(file);
         assertTrue(upgraded.contains("# Check twice a minute during tournaments"));
-        assertTrue(upgraded.contains("# Use 2 to 6 rows"));
         assertTrue(upgraded.contains("number-style:"));
-        assertTrue(upgraded.contains("owner-format:"));
-        assertTrue(upgraded.contains("refresh-interval:"));
+        assertTrue(upgraded.contains("config-version: 4"));
+        assertFalse(upgraded.contains("\ngui:"));
+        String menus = Files.readString(folder.resolve("guis.yml"));
+        assertTrue(menus.contains("# Use 2 to 6 rows"));
+        assertTrue(menus.contains("# Keep the team name"));
+        assertTrue(menus.contains("owner-format:"));
+        assertTrue(menus.contains("refresh-interval:"));
         assertTrue(config.reload());
         assertEquals(upgraded, Files.readString(file));
+        assertEquals(menus, Files.readString(folder.resolve("guis.yml")));
     }
 
     @Test
@@ -177,13 +190,16 @@ class PluginConfigTest {
     @CsvSource(delimiter = '|', textBlock = """
             config.yml   | settings.ignore-admins   | settings: {ignore-admins: "false"}
             config.yml   | settings.number-style    | settings: {number-style: "purple"}
-            config.yml   | gui.rows                 | gui: {rows: four}
-            config.yml   | gui.refresh-interval     | gui: {refresh-interval: 0}
-            config.yml   | gui.info-item.slot       | gui: {info-item: {slot: "3"}}
-            config.yml   | gui.info-item.lore       | gui: {info-item: {lore: [ok, false]}}
-            config.yml   | tracked-item-lore.lines  | tracked-item-lore: {lines: oops}
-            config.yml   | tracked-item-lore.owner-format | tracked-item-lore: {owner-format: "{name}"}
+            guis.yml     | gui.rows                 | gui: {rows: four}
+            guis.yml     | gui.refresh-interval     | gui: {refresh-interval: 0}
+            guis.yml     | gui.info-item.slot       | gui: {info-item: {slot: "3"}}
+            guis.yml     | gui.info-item.lore       | gui: {info-item: {lore: [ok, false]}}
+            guis.yml     | tracked-item-lore.lines  | tracked-item-lore: {lines: oops}
+            guis.yml     | tracked-item-lore.owner-format | tracked-item-lore: {owner-format: "{name}"}
             config.yml   | broadcasts.enabled       | broadcasts: {enabled: "true"}
+            config.yml   | sounds.page               | sounds: {page: "BAD SOUND"}
+            config.yml   | settings.excluded-game-modes | settings: {excluded-game-modes: [builder]}
+            config.yml   | settings.excluded-worlds | settings: {excluded-worlds: [0]}
             messages.yml | prefix                   | prefix: false
             messages.yml | about                    | about: [1, 2]
             """)
@@ -198,6 +214,126 @@ class PluginConfigTest {
         assertEquals("§aCustom", config.message("prefix"));
         assertEquals("Dropped {item}", config.getDeathBroadcast());
         assertEquals(edit, Files.readString(target));
+    }
+
+    @Test
+    void invalidSettingStopsMigrationBeforeAnyFileIsWritten() throws IOException {
+        Path main = folder.resolve("config.yml");
+        String original = Files.readString(main);
+        Files.writeString(folder.resolve("messages.yml"), "about: [");
+        assertFalse(config.reload());
+        assertEquals(original, Files.readString(main));
+        assertFalse(Files.exists(folder.resolve("config-backup-v2.yml")));
+        assertFalse(Files.exists(folder.resolve("guis.yml")));
+    }
+
+    @Test
+    void preservesExistingMenuAndRejectsMisplacedEditsAfterUpgrade() throws IOException {
+        Files.writeString(folder.resolve("guis.yml"), "gui: {info-item: {name: Mine}}\n");
+        assertTrue(config.reload());
+        assertEquals("Mine", config.gui().infoItem().name);
+        assertTrue(config.gui().infoItem().lore.isEmpty());
+        Files.writeString(folder.resolve("config.yml"), "config-version: 4\ngui: {title: Other}\n");
+        assertTrue(config.reloadWithError().contains("guis.yml"));
+        assertEquals("Mine", config.gui().infoItem().name);
+    }
+
+    @Test
+    void importingAnOldConfigDoesNotReformatAnExistingCompleteMenu() throws IOException {
+        String existing = """
+                gui:
+                  # Name at the top of the menu. Try "&6&lServer Relics".
+                  title: "&dOur museum"
+                  info-item: {name: Mine, lore: []}
+                """;
+        Path file = Files.writeString(folder.resolve("guis.yml"), existing);
+        Files.writeString(folder.resolve("config.yml"), "config-version: 3\ngui: {title: Previous}\n");
+        assertNull(config.reloadWithError());
+        assertEquals("§dOur museum", config.gui().title());
+        assertEquals(existing, Files.readString(file));
+    }
+
+    @Test
+    void readsGradientNumbersAndCustomSlotsInTheSpecifiedOrder() throws IOException {
+        Files.writeString(folder.resolve("config.yml"), """
+                config-version: 4
+                settings:
+                  number-style: "&l<gradient:#FF0000:#00FFFF>"
+                """);
+        Files.writeString(folder.resolve("guis.yml"), """
+                gui:
+                  rows: 4
+                  item-slots: [15, "10-11"]
+                  info-item: {slot: 5, glow: false}
+                  decorations:
+                    border:
+                      slots: ["0-2", 7]
+                      name: "<#11AABB>Treasure"
+                      glow: true
+                      amount: 3
+                      custom-model-data: 123
+                """);
+        assertNull(config.reloadWithError());
+        assertEquals("&l<gradient:#FF0000:#00FFFF>[#11]</gradient> ", config.numberPrefix(11));
+        assertEquals(List.of(15, 10, 11), config.gui().layout().itemSlots());
+        assertEquals(5, config.gui().layout().info());
+        assertEquals(Boolean.FALSE, config.gui().infoItem().glow);
+        var border = config.gui().decorations().getFirst();
+        assertEquals(List.of(0, 1, 2, 7), border.slots);
+        assertEquals(123, border.customModelData);
+        assertEquals(3, border.amount);
+        assertTrue(border.glow);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            item-slots | item-slots: "1-9"
+            item-slots | item-slots: [1, 1]
+            item-slots | item-slots: ["4-1"]
+            item-slots | item-slots: ["0-2147483647"]
+            item-slots | item-slots: [0], decorations: {border: {slots: [0]}}
+            slots      | decorations: {border: {slots: []}}
+            amount     | next-page: {amount: 65}
+            glow       | filler: {glow: "yes"}
+            custom-model-data | info-item: {custom-model-data: 1.5}
+            lore       | decorations: {border: {slots: [1], lore: [true]}}
+            """)
+    void rejectsBadMenuEditsAndRetainsLastGoodLayout(String key, String edit) throws IOException {
+        assertTrue(config.reload());
+        var original = config.gui();
+        String yaml = "gui: {" + edit + "}\n";
+        Path file = Files.writeString(folder.resolve("guis.yml"), yaml);
+        String error = config.reloadWithError();
+        assertNotNull(error);
+        assertTrue(error.contains("guis.yml") && error.contains(key), error);
+        assertSame(original, config.gui());
+        assertEquals(yaml, Files.readString(file));
+    }
+
+    @Test
+    void exclusionsOnlyBlockScansAndSoundsAreOptIn() throws IOException {
+        Files.writeString(folder.resolve("config.yml"), """
+                settings:
+                  excluded-worlds: ["Lobby"]
+                  excluded-game-modes: ["creative"]
+                sounds:
+                  page: "minecraft:ui.button.click"
+                """);
+        assertTrue(config.reload());
+        Player player = mock(Player.class);
+        World world = mock(World.class);
+        when(player.getWorld()).thenReturn(world);
+        when(world.getName()).thenReturn("lobby", "other", "other");
+        when(player.getGameMode()).thenReturn(GameMode.CREATIVE, GameMode.SURVIVAL);
+        assertTrue(config.isExcluded(player));
+        assertTrue(config.isExcluded(player));
+        assertFalse(config.isExcluded(player));
+        config.playSound(player, "open");
+        verify(player, never()).getLocation();
+        Location location = new Location(world, 0, 64, 0);
+        when(player.getLocation()).thenReturn(location);
+        config.playSound(player, "page");
+        verify(player).playSound(location, "minecraft:ui.button.click", 1f, 1f);
     }
 
     @Test

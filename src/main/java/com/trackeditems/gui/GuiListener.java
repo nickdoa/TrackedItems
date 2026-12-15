@@ -46,18 +46,21 @@ public class GuiListener implements Listener {
 
         // Redraw the cancelled view in place. Opening a new inventory from
         // InventoryClickEvent can interfere with the active transaction.
-        if (raw == holder.getNextSlot()) {
-            if (holder.hasNext()) {
-                gui.showPage(holder, holder.getPage() + 1);
-            } else if (!holder.settings.hideArrowsWhenUnavailable()) {
-                config.send(player, "no-next-page");
+        boolean next = raw == holder.getNextSlot();
+        if (!next && raw != holder.getPrevSlot()) {
+            return;
+        }
+        if (next ? holder.hasNext() : holder.hasPrev()) {
+            int before = holder.getPage();
+            gui.showPage(holder, before + (next ? 1 : -1));
+            if (holder.getPage() != before) {
+                config.playSound(player, "page");
+                return;
             }
-        } else if (raw == holder.getPrevSlot()) {
-            if (holder.hasPrev()) {
-                gui.showPage(holder, holder.getPage() - 1);
-            } else if (!holder.settings.hideArrowsWhenUnavailable()) {
-                config.send(player, "no-previous-page");
-            }
+        }
+        if (!holder.settings.hideArrowsWhenUnavailable()) {
+            config.send(player, next ? "no-next-page" : "no-previous-page");
+            config.playSound(player, "unavailable");
         }
     }
 

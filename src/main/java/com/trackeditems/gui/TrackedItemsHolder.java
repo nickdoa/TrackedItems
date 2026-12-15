@@ -20,48 +20,45 @@ public class TrackedItemsHolder implements InventoryHolder {
     // Only the viewer's thread touches this inventory and its decoded item cache.
     final Map<TrackedItem, ItemStack> snapshots = new HashMap<>();
     final PluginConfig.GuiSettings settings;
-    private int page = -1;
-    private final int infoSlot;
-    private final int nextSlot;
-    private final int prevSlot;
-    private boolean hasNext;
+    private CatalogLayout.Page page;
 
     private Inventory inventory;
 
-    public TrackedItemsHolder(PluginConfig.GuiSettings settings, int infoSlot, int nextSlot, int prevSlot) {
+    public TrackedItemsHolder(PluginConfig.GuiSettings settings) {
         this.settings = settings;
-        this.infoSlot = infoSlot;
-        this.nextSlot = nextSlot;
-        this.prevSlot = prevSlot;
     }
 
     public int getPage() {
-        return page;
+        return page == null ? -1 : page.index();
     }
 
-    void setPage(int page, boolean hasNext) {
+    /** Only rebuild controls when one of their placeholders or arrow states can change. */
+    boolean updatePage(CatalogLayout.Page page) {
+        if (page.equals(this.page)) {
+            return false;
+        }
         this.page = page;
-        this.hasNext = hasNext;
+        return true;
     }
 
     public int getInfoSlot() {
-        return infoSlot;
+        return settings.layout().info();
     }
 
     public int getNextSlot() {
-        return nextSlot;
+        return settings.layout().next();
     }
 
     public int getPrevSlot() {
-        return prevSlot;
+        return settings.layout().previous();
     }
 
     public boolean hasNext() {
-        return hasNext;
+        return page != null && page.hasNext();
     }
 
     public boolean hasPrev() {
-        return page > 0;
+        return getPage() > 0;
     }
 
     void setInventory(Inventory inventory) {

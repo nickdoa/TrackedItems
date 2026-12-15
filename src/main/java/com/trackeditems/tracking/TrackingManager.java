@@ -92,11 +92,12 @@ public class TrackingManager {
         if (player == null) {
             return;
         }
-        if (config.isIgnoreAdmins() && player.hasPermission("trackeditems.admin")) {
+        if ((config.isIgnoreAdmins() && player.hasPermission("trackeditems.admin")) || config.isExcluded(player)) {
             return;
         }
 
         boolean changed = false;
+        boolean numbered = false;
         PlayerInventory inv = player.getInventory();
         ItemStack[] contents = inv.getContents();
         for (int i = 0; i < contents.length; i++) {
@@ -112,6 +113,7 @@ public class TrackingManager {
                 ItemStack assigned = assignNew(player, item);
                 if (assigned != null) {
                     inv.setItem(i, assigned);
+                    numbered = true;
                     changed = true;
                 }
             }
@@ -119,6 +121,9 @@ public class TrackingManager {
 
         if (changed) {
             data.requestSave();
+        }
+        if (numbered) {
+            config.playSound(player, "assigned");
         }
     }
 

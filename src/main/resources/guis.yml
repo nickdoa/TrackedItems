@@ -1,0 +1,126 @@
+# TrackedItems  |  guis.yml
+#
+# Edit this file, run /ti reload and open /ti. Settings apply to every player.
+# Use spaces for indentation. Quote names and lore so # and & stay in the text.
+# Example title with a gradient
+#   title: "<gradient:#FF8A00:#FFE066><b>Server Relics</b></gradient>"
+# Single colors work too, such as "&6Gold", "&#55FFFFIce" or "<#FF80CC>Pink".
+#
+# --- Catalog menu (/ti) ------------------------------------------------------
+gui:
+  # Name at the top of the menu. Try "&6&lServer Relics".
+  title: "&8Tracked Items"
+
+  # Use 2 to 6 rows. Each row has 9 slots, counted from 0 in the top left.
+  rows: 6
+
+  # [] fills every free slot above the controls (45 items with 6 rows).
+  # Or set the order explicitly. With 4 or more rows, this centers 14 items
+  # in two rows and leaves a border for decorations and controls.
+  #   item-slots: ["10-16", "19-25"]
+  # Both ends of a range are included. You can mix ranges and single numbers.
+  # With a custom list, buttons can go on any row. Avoid overlapping slots.
+  item-slots: []
+
+  # Replace the empty {} with named decorations. For example, to add a border,
+  # uncomment the following block and remove the decorations: {} line below.
+  # decorations:
+  #   border:
+  #     slots: ["0-8"]
+  #     material: PINK_STAINED_GLASS_PANE
+  #     name: " "
+  #     lore: []
+  #     glow: true
+  #     amount: 1
+  #     custom-model-data: 123
+  decorations: {}
+
+  # Seconds between updates to open menus. Minimum 1.
+  # Try 3 or 5 to refresh less often. This does not change how often
+  # inventories are scanned or how quickly the buttons respond.
+  refresh-interval: 1
+
+  # true replaces unavailable arrows with the filler item.
+  # false keeps them visible and shows a message when a player clicks one.
+  hide-arrows-when-unavailable: false
+
+  # All buttons, filler and decorations can use these optional settings
+  #   amount             Stack size from 1 to 64. Defaults to 1.
+  #   glow               true or false. Omit to keep the normal enchantment effect.
+  #   custom-model-data  Whole number from your resource pack. Omit for vanilla.
+  # In their names and lore, {page} is the current page, {pages} is the page
+  # count and {total} is the number of tracked items. Try this for info-item
+  #   name: "&bPage {page} of {pages} &7({total} items)"
+  #
+  # Use item material names such as BOOK, COMPASS or SPECTRAL_ARROW.
+  # An invalid material falls back to the default for that control.
+  # Use name: " " for a blank label and lore: [] to remove the extra lines.
+  # Use AIR as the filler material to leave unused slots empty.
+  filler:
+    material: BLACK_STAINED_GLASS_PANE
+    name: " "
+    lore: []
+
+  # Button positions
+  # Leave slot at -1 for automatic placement. You can also fix just one
+  # button and let the others move around it. With item-slots: [] use the
+  # bottom row. Invalid or duplicate choices then move to a free slot.
+  #
+  # Menu size    Bottom row, left to right (counting from 0)
+  #   2 rows      9  10  11  12  13  14  15  16  17
+  #   3 rows     18  19  20  21  22  23  24  25  26
+  #   4 rows     27  28  29  30  31  32  33  34  35
+  #   5 rows     36  37  38  39  40  41  42  43  44
+  #   6 rows     45  46  47  48  49  50  51  52  53
+  # For arrows at the edges of a 6-row menu, use previous 45, info 49, next 53.
+  info-item:
+    material: BOOK
+    slot: -1
+    name: "&b&lTracked &d&lItems"
+    lore:
+      - "&7A catalog of &bcoveted &7and &depic &7items."
+      - "&7Track the owner of these items"
+      - "&7and take it for yourself!"
+
+  next-page:
+    material: ARROW
+    slot: -1
+    name: "&e&l-> Next Page"
+    lore:
+      - "&7View the next page of tracked items."
+
+  previous-page:
+    material: ARROW
+    slot: -1
+    name: "&e&l<- Previous Page"
+    lore:
+      - "&7View the previous page of tracked items."
+
+# --- Item details in the catalog ---------------------------------------------
+# These lines appear when a player hovers over an item in the menu.
+# The real item keeps its original lore. Set lines: [] to hide this block.
+tracked-item-lore:
+  # How {current_owner} looks when someone owns the item. Keep {player}
+  # in the text. For example, "&b<{player}>" displays <Alex> in aqua.
+  owner-format: "&a{player}"
+
+  # Shown in place of the owner after the item drops.
+  none-text: "&7None"
+
+  # {id}             Unique number, without the # sign
+  # {original_owner} First player to claim the item
+  # {original_time}  Time since that first claim, such as 3d ago
+  # {current_owner}  The owner-format above, or none-text for a dropped item
+  # {current_time}   Time since the current owner received it
+  # Keep {current_time} on its own line. That entire line disappears
+  # while the item has no owner. An empty string adds a blank line.
+  lines:
+    - ""
+    - "&8&m●                                                         ●"
+    - "&6&lTracked Item #{id}"
+    - "&6Original Owner: &a{original_owner}"
+    - "&7  ({original_time})"
+    - "&6Current Owner: {current_owner}"
+    - "&7  ({current_time})"
+    - "&8&m●                                                         ●"
+    - ""

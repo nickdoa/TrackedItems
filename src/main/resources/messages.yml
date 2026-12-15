@@ -5,7 +5,10 @@
 # list the values it can display. A blank line in the help list is written as - "".
 # Use & colors just like config.yml. Remove {prefix} from any line to hide
 # the tag on that line, or set prefix: "" to hide it everywhere in this file.
-# The catalog and death announcements live in config.yml.
+# Example prefix with bold text fading from orange to gold
+# prefix: "<gradient:#FF7A00:#FFD166><b>Tracked Items</b></gradient> &7» &r"
+# Use "&#66CCFF" or "<#66CCFF>" for a single color. Keep tags on one line.
+# Catalog settings are in guis.yml. Death announcements are in config.yml.
 prefix: "&6&l[Tracked Items] &r"
 
 # General replies
@@ -42,11 +45,11 @@ reset-done: "{prefix}&aRemoved &e{count} &atracked item(s). Their numbers stay r
 
 # /ti reload
 # {error} explains which file or setting needs attention.
-reloaded: "{prefix}&aReloaded config.yml and messages.yml."
+reloaded: "{prefix}&aReloaded config.yml, guis.yml and messages.yml."
 reload-failed: "{prefix}&c{error} &7Your previous settings are still active."
 
 # Shown when a player clicks an unavailable arrow. To hide those arrows,
-# set gui.hide-arrows-when-unavailable to true in config.yml.
+# set gui.hide-arrows-when-unavailable to true in guis.yml.
 no-next-page: "{prefix}&cYou're on the last page."
 no-previous-page: "{prefix}&cYou're on the first page."
 

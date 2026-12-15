@@ -1,34 +1,26 @@
 package com.trackeditems.config;
 
 import com.trackeditems.TrackedItemsPlugin;
+import com.trackeditems.gui.CatalogLayout;
 import com.trackeditems.util.ColorUtil;
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.InvalidConfigurationException;
-import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.logging.Level;
 
-/**
- * Loads and caches everything from {@code config.yml} and {@code messages.yml}.
- * A single {@link #reload()} re-reads both files and re-populates the cached
- * values so the rest of the plugin always reads from typed getters.
- */
+/** All player and region threads read the same validated, immutable settings snapshot. */
 public class PluginConfig {
 
     /** A configurable GUI item (material + slot + name + lore). */
@@ -37,35 +29,36 @@ public class PluginConfig {
         public final int slot;       // -1 == auto
         public final String name;
         public final List<String> lore;
+        public final int amount;
+        @Nullable public final Integer customModelData;
+        @Nullable public final Boolean glow;
+        public final List<Integer> slots;
 
-        GuiItemSpec(Material material, int slot, String name, List<String> lore) {
+        GuiItemSpec(Material material, int slot, String name, List<String> lore, int amount,
+                    @Nullable Integer customModelData, @Nullable Boolean glow, List<Integer> slots) {
             this.material = material;
             this.slot = slot;
             this.name = name;
             this.lore = List.copyOf(lore);
+            this.amount = amount;
+            this.customModelData = customModelData;
+            this.glow = glow;
+            this.slots = List.copyOf(slots);
         }
     }
-
-    /** Bump this whenever the bundled config.yml defaults change in a way users should get. */
-    private static final int CONFIG_VERSION = 3;
-    // The original prompt suggested typing a chat message instead of running the command.
-    private static final String OLD_RESET_PROMPT =
-            "&fAre you sure you want to reset &nall&r &ftracked items? Type \"&aconfirm&f\" to confirm.";
-    private static final String OLD_RELOAD_ERROR =
-            "{prefix}&cReload failed. Your previous settings are still active. Check the server log.";
 
     private final TrackedItemsPlugin plugin;
 
     public record GuiSettings(String title, int rows, int refreshIntervalSeconds, boolean hideArrowsWhenUnavailable,
                               GuiItemSpec filler, GuiItemSpec infoItem, GuiItemSpec nextPage,
-                              GuiItemSpec previousPage, String ownerFormat, String noneText, List<String> loreLines) {
+                              GuiItemSpec previousPage, String ownerFormat, String noneText, List<String> loreLines,
+                              CatalogLayout layout, List<GuiItemSpec> decorations) {
     }
 
     private record Settings(int scanIntervalSeconds, boolean ignoreAdmins, String numberStyle, GuiSettings gui,
-                            @Nullable String deathBroadcast, Map<String, String> messages, List<String> about) {
+                            @Nullable String deathBroadcast, Map<String, String> messages, List<String> about,
+                            Set<String> excludedWorlds, Set<GameMode> excludedModes, Map<String, String> sounds) {
     }
-
-    private record LoadedFile(File file, YamlConfiguration yaml, int version, boolean changed) {}
 
     // Region threads always see a complete configuration, including message defaults.
     private volatile Settings settings;
@@ -74,7 +67,7 @@ public class PluginConfig {
         this.plugin = plugin;
     }
 
-    /** (Re)reads config.yml and messages.yml from disk and caches values. */
+    /** Load all three YAML files together. */
     public boolean reload() {
         return reloadWithError() == null;
     }
@@ -83,37 +76,39 @@ public class PluginConfig {
     @Nullable
     public synchronized String reloadWithError() {
         try {
-            // Parse both files before changing the live settings or making a backup.
-            LoadedFile configFile = readFile("config.yml");
-            LoadedFile messagesFile = readFile("messages.yml");
-            YamlConfiguration cfg = configFile.yaml();
-            YamlConfiguration newMessages = messagesFile.yaml();
-            String numberStyle = cfg.getString("settings.number-style", "&6&l").toLowerCase(Locale.ROOT);
-            if (!numberStyle.matches("(?:&[0-9a-fk-or])*+")) {
-                throw new InvalidConfigurationException(
-                        "In config.yml, use only color and formatting codes for settings.number-style.");
+            SettingsFiles files = new SettingsFiles(plugin);
+            YamlConfiguration cfg = files.config();
+            YamlConfiguration newMessages = files.messages();
+            String numberStyle = cfg.getString("settings.number-style", "&6&l");
+            if (!ColorUtil.isStyle(numberStyle)) {
+                throw new InvalidConfigurationException("In config.yml, use color codes or an opening gradient tag "
+                        + "for settings.number-style, such as &6&l or <gradient:#FF9900:#FFFF00>.");
             }
-            String ownerFormat = cfg.getString("tracked-item-lore.owner-format", "&a{player}");
-            if (!ownerFormat.contains("{player}")) {
-                throw new InvalidConfigurationException(
-                        "In config.yml, include {player} in tracked-item-lore.owner-format.");
+            Set<String> worlds = new HashSet<>();
+            for (String world : cfg.getStringList("settings.excluded-worlds")) {
+                worlds.add(world.trim().toLowerCase(Locale.ROOT));
             }
-            int refreshInterval = cfg.getInt("gui.refresh-interval", 1);
-            if (refreshInterval < 1) {
-                throw new InvalidConfigurationException("In config.yml, set gui.refresh-interval to at least 1 second.");
+            Set<GameMode> modes = new HashSet<>();
+            for (String mode : cfg.getStringList("settings.excluded-game-modes")) {
+                try {
+                    modes.add(GameMode.valueOf(mode.trim().toUpperCase(Locale.ROOT)));
+                } catch (IllegalArgumentException ex) {
+                    throw new InvalidConfigurationException("In config.yml, use SURVIVAL, CREATIVE, ADVENTURE "
+                            + "or SPECTATOR in settings.excluded-game-modes.");
+                }
             }
-            GuiSettings gui = new GuiSettings(
-                    ColorUtil.legacy(cfg.getString("gui.title", "&8Tracked Items")),
-                    Math.clamp(cfg.getInt("gui.rows", 6), 2, 6),
-                    refreshInterval,
-                    cfg.getBoolean("gui.hide-arrows-when-unavailable", false),
-                    readItem(cfg, "gui.filler", Material.BLACK_STAINED_GLASS_PANE),
-                    readItem(cfg, "gui.info-item", Material.BOOK),
-                    readItem(cfg, "gui.next-page", Material.ARROW),
-                    readItem(cfg, "gui.previous-page", Material.ARROW),
-                    ownerFormat,
-                    cfg.getString("tracked-item-lore.none-text", "&7None"),
-                    List.copyOf(cfg.getStringList("tracked-item-lore.lines")));
+            Map<String, String> sounds = new HashMap<>();
+            for (String event : List.of("open", "page", "unavailable", "assigned")) {
+                String sound = cfg.getString("sounds." + event, "").trim();
+                if (!sound.isEmpty()) {
+                    if (!sound.matches("(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+")) {
+                        throw new InvalidConfigurationException("In config.yml, set sounds." + event
+                                + " to a lowercase sound key like minecraft:ui.button.click or an empty string.");
+                    }
+                    sounds.put(event, sound);
+                }
+            }
+            GuiSettings gui = new GuiConfig(files.menus(), plugin.getLogger()).read();
             Map<String, String> messages = new HashMap<>();
             for (String key : newMessages.getKeys(false)) {
                 if (newMessages.get(key) instanceof String value) {
@@ -132,9 +127,8 @@ public class PluginConfig {
                     cfg.getBoolean("settings.ignore-admins", true), numberStyle, gui,
                     cfg.getBoolean("broadcasts.enabled", true) ? cfg.getString("broadcasts.death-drop",
                             "&6&l[Tracked Items] &e{player} &7has died and dropped {item}") : null,
-                    Map.copyOf(messages), about);
-            saveChanges(configFile);
-            saveChanges(messagesFile);
+                    Map.copyOf(messages), about, Set.copyOf(worlds), Set.copyOf(modes), Map.copyOf(sounds));
+            files.save();
             settings = next;
             return null;
         } catch (InvalidConfigurationException ex) {
@@ -149,134 +143,20 @@ public class PluginConfig {
         }
     }
 
-    private LoadedFile readFile(String name) throws IOException, InvalidConfigurationException {
-        File file = new File(plugin.getDataFolder(), name);
-        if (!file.exists()) {
-            plugin.saveResource(name, false);
-        }
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.options().parseComments(true);
-        try {
-            yaml.load(file);
-        } catch (InvalidConfigurationException ex) {
-            throw new InvalidConfigurationException("Check the YAML syntax in " + name + ".", ex);
-        }
-        int version = name.equals("config.yml") ? yaml.getInt("config-version", 0) : CONFIG_VERSION;
-        boolean changed = false;
-        InputStream resource = plugin.getResource(name);
-        if (resource != null) {
-            try (var reader = new InputStreamReader(resource, StandardCharsets.UTF_8)) {
-                YamlConfiguration defaults = new YamlConfiguration();
-                defaults.options().parseComments(true);
-                defaults.load(reader);
-                if (name.equals("messages.yml") && OLD_RESET_PROMPT.equals(yaml.getString("reset-confirm"))
-                        && defaults.isString("reset-confirm")) {
-                    yaml.set("reset-confirm", defaults.getString("reset-confirm"));
-                    changed = true;
-                }
-                if (name.equals("messages.yml") && OLD_RELOAD_ERROR.equals(yaml.getString("reload-failed"))
-                        && defaults.isString("reload-failed")) {
-                    yaml.set("reload-failed", defaults.getString("reload-failed"));
-                    changed = true;
-                }
-                // Missing fields inherit both the value and the documentation in the jar.
-                for (String key : defaults.getKeys(true)) {
-                    if (yaml.contains(key)) {
-                        checkType(name, key, defaults, yaml);
-                        // Fill gaps in older files once. Keep notes written by the server owner.
-                        if (version < CONFIG_VERSION && yaml.getComments(key).isEmpty()
-                                && yaml.getInlineComments(key).isEmpty()) {
-                            yaml.setComments(key, defaults.getComments(key));
-                        }
-                        continue;
-                    }
-                    if (defaults.isConfigurationSection(key)) {
-                        yaml.createSection(key);
-                    } else {
-                        yaml.set(key, defaults.get(key));
-                    }
-                    yaml.setComments(key, defaults.getComments(key));
-                    yaml.setInlineComments(key, defaults.getInlineComments(key));
-                    changed = true;
-                }
-            }
-        }
-        return new LoadedFile(file, yaml, version, changed);
+    /** Exclusions skip claims and transfers, while death drops and admin cleanup still work. */
+    public boolean isExcluded(Player player) {
+        Settings current = settings;
+        return (!current.excludedWorlds().isEmpty()
+                && current.excludedWorlds().contains(player.getWorld().getName().toLowerCase(Locale.ROOT)))
+                || (!current.excludedModes().isEmpty() && current.excludedModes().contains(player.getGameMode()));
     }
 
-    // Bukkit getters silently substitute defaults for values of the wrong type.
-    // Check against the bundled YAML first so an incorrect edit never looks successful.
-    private static void checkType(String file, String key, YamlConfiguration defaults, YamlConfiguration yaml)
-            throws InvalidConfigurationException {
-        String expected;
-        if (defaults.isConfigurationSection(key) && !yaml.isConfigurationSection(key)) {
-            expected = "an indented section";
-        } else if (defaults.isInt(key) && !yaml.isInt(key)) {
-            expected = "a whole number without quotes";
-        } else if (defaults.isBoolean(key) && !yaml.isBoolean(key)) {
-            expected = "true or false without quotes";
-        } else if (defaults.isString(key) && !yaml.isString(key)) {
-            expected = "text in quotes";
-        } else if (defaults.isList(key) && (!(yaml.get(key) instanceof List<?> lines)
-                || lines.stream().anyMatch(line -> !(line instanceof String)))) {
-            expected = "a list of quoted lines or []";
-        } else {
-            return;
-        }
-        throw new InvalidConfigurationException("In " + file + ", set " + key + " to " + expected + ".");
-    }
-
-    /** Only replace a file after all settings have validated and the new file is complete. */
-    private void saveChanges(LoadedFile source) throws IOException {
-        int version = source.version();
-        if (!source.changed() && version >= CONFIG_VERSION) {
-            return;
-        }
-        Path file = source.file().toPath();
-        if (version < CONFIG_VERSION) {
-            File backup = new File(plugin.getDataFolder(), "config-backup-v" + version + ".yml");
-            if (backup.exists()) {
-                backup = File.createTempFile("config-backup-v" + version + "-", ".yml", plugin.getDataFolder());
-            }
-            Files.copy(file, backup.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            source.yaml().set("config-version", CONFIG_VERSION);
-            plugin.getLogger().info("Previous settings saved in " + backup.getName());
-        }
-        Path temp = Files.createTempFile(file.getParent(), source.file().getName(), ".tmp");
-        try {
-            source.yaml().save(temp.toFile());
-            try {
-                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException ex) {
-                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            Files.deleteIfExists(temp);
+    public void playSound(Player player, String event) {
+        String sound = settings.sounds().get(event);
+        if (sound != null) {
+            player.playSound(player.getLocation(), sound, 1.0f, 1.0f);
         }
     }
-
-    private GuiItemSpec readItem(FileConfiguration cfg, String path, Material def) {
-        Material material = parseMaterial(cfg.getString(path + ".material"), def);
-        int slot = cfg.getInt(path + ".slot", -1);
-        String name = cfg.getString(path + ".name", " ");
-        List<String> lore = cfg.getStringList(path + ".lore");
-        return new GuiItemSpec(material, slot, name, lore);
-    }
-
-    private Material parseMaterial(String name, Material def) {
-        if (name == null || name.isEmpty()) {
-            return def;
-        }
-        Material material = Material.matchMaterial(name.trim());
-        if (material == null || material.isAir() || !material.isItem()) {
-            plugin.getLogger().log(Level.WARNING,
-                    "Unknown material '" + name + "' in config.yml; using " + def + " instead.");
-            return def;
-        }
-        return material;
-    }
-
-    // ---- getters ----
 
     public int getScanIntervalSeconds() {
         return settings.scanIntervalSeconds();
@@ -288,7 +168,7 @@ public class PluginConfig {
 
     /** Keep the number itself recognizable on old copies even if the style changes. */
     public String numberPrefix(int id) {
-        return settings.numberStyle() + "[#" + id + "] ";
+        return ColorUtil.numberPrefix(settings.numberStyle(), id);
     }
 
     public GuiSettings gui() {
@@ -319,10 +199,7 @@ public class PluginConfig {
     public String message(String key, String... replacements) {
         Map<String, String> messages = settings.messages();
         String raw = messages.getOrDefault(key, key).replace("{prefix}", messages.getOrDefault("prefix", ""));
-        for (int i = 0; i + 1 < replacements.length; i += 2) {
-            raw = raw.replace(replacements[i], replacements[i + 1]);
-        }
-        return ColorUtil.legacy(raw);
+        return ColorUtil.legacy(raw, replacements);
     }
 
     /** Sends a resolved message to a recipient. */
