@@ -12,6 +12,7 @@
 prefix: "&6&l[Tracked Items] &r"
 
 # General replies
+storage-unavailable: "{prefix}&cCould not confirm the catalog change. Check the database connection."
 no-permission: "{prefix}&cYou don't have permission to do that."
 players-only: "{prefix}&cOnly players can use this command."
 empty-hand: "{prefix}&cHold an item in your main hand first."

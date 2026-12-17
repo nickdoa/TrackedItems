@@ -4,6 +4,7 @@ import com.trackeditems.TrackedItemsPlugin;
 import com.trackeditems.config.PluginConfig;
 import com.trackeditems.data.DataManager;
 import com.trackeditems.data.TrackedItem;
+import com.trackeditems.data.SqlDataManager;
 import com.trackeditems.gui.GuiManager;
 import com.trackeditems.tracking.TrackingManager;
 import com.trackeditems.util.ItemKeys;
@@ -66,6 +67,15 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
     }
 
     private void execute(CommandSender sender, String[] args) {
+        try {
+            dispatch(sender, args);
+        } catch (SqlDataManager.StorageUnavailable ex) {
+            config.send(sender, "storage-unavailable");
+            plugin.getLogger().severe("Could not confirm the requested catalog change. Check SQL connectivity.");
+        }
+    }
+
+    private void dispatch(CommandSender sender, String[] args) {
         if (args.length == 0) {
             openGui(sender);
             return;
@@ -153,14 +163,15 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             return;
         }
         Integer id = keys.getId(hand);
-        if (!tracking.unmarkItem(hand)) {
+        ItemStack cleaned = hand.clone();
+        if (!tracking.unmarkItem(cleaned)) {
             config.send(sender, "not-tracked");
             return;
         }
-        player.getInventory().setItemInMainHand(hand);
         if (id != null) {
             tracking.removeTracked(id);
         }
+        player.getInventory().setItemInMainHand(cleaned);
         config.send(sender, "unmarked");
     }
 

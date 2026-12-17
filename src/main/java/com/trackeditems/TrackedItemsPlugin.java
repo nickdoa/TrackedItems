@@ -9,6 +9,8 @@ import org.bukkit.plugin.ServicePriority;
 import com.trackeditems.command.TrackedItemsCommand;
 import com.trackeditems.config.PluginConfig;
 import com.trackeditems.data.DataManager;
+import com.trackeditems.data.SqlDataManager;
+import com.trackeditems.config.StorageSettings.Backend;
 import com.trackeditems.gui.GuiListener;
 import com.trackeditems.gui.GuiManager;
 import com.trackeditems.platform.ServerPlatform;
@@ -50,13 +52,22 @@ public final class TrackedItemsPlugin extends JavaPlugin {
 
         // Hidden-tag keys and persistent data.
         this.itemKeys = platform.itemKeys(this);
-        this.dataManager = new DataManager(this);
+        var storage = pluginConfig.integrations().storage();
+        this.dataManager = storage.type() == Backend.YAML
+                ? new DataManager(this) : new SqlDataManager(this, storage);
         this.dataManager.load();
 
         // Managers.
         this.guiManager = new GuiManager(this, pluginConfig, dataManager, itemKeys);
         this.trackingManager = new TrackingManager(this, pluginConfig, dataManager, itemKeys);
         trackingManager.onChange(getServer().getPluginManager()::callEvent);
+        if (dataManager instanceof SqlDataManager sql) {
+            sql.start(removed -> {
+                if (isEnabled()) {
+                    tasks.later(() -> trackingManager.cleanOnlineItems(removed));
+                }
+            });
+        }
         var api = new CatalogService(dataManager, itemKeys, trackingManager);
         rewards = new CrateRewards(this, api);
         rewards.hookExcellentCrates();
@@ -112,7 +123,7 @@ public final class TrackedItemsPlugin extends JavaPlugin {
             }
         } finally {
             if (dataManager != null) {
-                dataManager.save();
+                dataManager.close();
             }
         }
         getLogger().info("TrackedItems disabled.");

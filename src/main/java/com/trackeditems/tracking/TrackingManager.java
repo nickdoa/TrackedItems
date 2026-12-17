@@ -111,6 +111,7 @@ public class TrackingManager {
 
         boolean changed = false;
         boolean numbered = false;
+        int awaitingIds = 0;
         List<TrackedItemEvent> updates = new java.util.ArrayList<>();
         PlayerInventory inv = player.getInventory();
         ItemStack[] contents = inv.getContents();
@@ -124,7 +125,12 @@ public class TrackingManager {
                 changed |= updateOwnership(player.getUniqueId(), player.getName(), id, updates);
             } else if (id == ItemKeys.TEMPLATE && item.getAmount() == 1) {
                 // A stack would copy the same ID onto both halves when split.
-                ItemStack assigned = assignNew(player, item, updates);
+                int number = data.tryReserve();
+                if (number < 1) {
+                    awaitingIds++;
+                    continue;
+                }
+                ItemStack assigned = assignNew(player, item, number, updates);
                 if (assigned != null) {
                     inv.setItem(i, assigned);
                     numbered = true;
@@ -135,6 +141,9 @@ public class TrackingManager {
 
         if (changed) {
             data.requestSave();
+        }
+        if (awaitingIds > 0) {
+            data.requestIds(player.getUniqueId(), awaitingIds, () -> scheduleProcess(player));
         }
         if (numbered) {
             config.playSound(player, "assigned");
@@ -149,7 +158,7 @@ public class TrackingManager {
      * @return the new (prefixed) item to place back in the slot, or {@code null} on failure
      */
     @Nullable
-    private ItemStack assignNew(Player player, ItemStack templateItem, List<TrackedItemEvent> updates) {
+    private ItemStack assignNew(Player player, ItemStack templateItem, int id, List<TrackedItemEvent> updates) {
         // Snapshot of the original (before the prefix) for GUI display.
         ItemStack snapshot = templateItem.clone();
         snapshot.setAmount(1);
@@ -170,7 +179,6 @@ public class TrackingManager {
         UUID owner = player.getUniqueId();
         String name = player.getName();
         long now = System.currentTimeMillis();
-        int id = data.reserveNextId();
         keys.setId(meta, id);
         ColorUtil.text().prefix(result, meta, config.numberPrefix(id));
         if (!result.setItemMeta(meta)) {
@@ -212,6 +220,9 @@ public class TrackingManager {
             if (transfer) {
                 updates.add(new TrackedItemEvent(Cause.TRANSFERRED, CatalogService.snapshot(record), name));
             }
+            if (changed) {
+                data.ownerChanged(record);
+            }
             return changed;
         }
     }
@@ -248,6 +259,7 @@ public class TrackingManager {
                 if (record.hasCurrentOwner()) {
                     String name = record.getCurrentOwnerName();
                     record.clearCurrentOwner();
+                    data.ownerChanged(record);
                     updates.add(new TrackedItemEvent(Cause.DEATH, CatalogService.snapshot(record), name));
                     changed = true;
                 }
@@ -289,6 +301,7 @@ public class TrackingManager {
             }
             String name = record.getCurrentOwnerName();
             record.clearCurrentOwner();
+            data.ownerChanged(record);
             update = new TrackedItemEvent(Cause.DROPPED, CatalogService.snapshot(record), name);
         }
         data.requestSave();
@@ -313,13 +326,9 @@ public class TrackingManager {
     /** A transfer on another region must invalidate an admin's previous owner check. */
     @Nullable
     public TrackedItem removeTracked(int id, @Nullable TrackedItem.Ownership expectedOwner) {
-        TrackedItem record;
-        synchronized (data) {
-            record = data.get(id);
-            if (record == null || (expectedOwner != null && expectedOwner != record.getOwnership())) {
-                return null;
-            }
-            data.remove(id);
+        TrackedItem record = data.removeChecked(id, expectedOwner);
+        if (record == null) {
+            return null;
         }
         data.save();
         cleanOnlineItems(Map.of(id, record));
@@ -340,7 +349,7 @@ public class TrackingManager {
     }
 
     /** Decode snapshots only for items actually held, including those on cursors. */
-    private void cleanOnlineItems(Map<Integer, TrackedItem> removed) {
+    public void cleanOnlineItems(Map<Integer, TrackedItem> removed) {
         if (removed.isEmpty()) {
             return;
         }
