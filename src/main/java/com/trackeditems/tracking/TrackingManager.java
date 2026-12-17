@@ -6,6 +6,7 @@ import com.trackeditems.api.TrackedItemEvent.Cause;
 import com.trackeditems.integration.CatalogService;
 import com.trackeditems.config.PluginConfig;
 import com.trackeditems.data.DataManager;
+import com.trackeditems.data.SqlDataManager;
 import com.trackeditems.data.TrackedItem;
 import com.trackeditems.util.ColorUtil;
 import com.trackeditems.util.ItemKeys;
@@ -18,6 +19,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -112,7 +114,7 @@ public class TrackingManager {
         boolean changed = false;
         boolean numbered = false;
         int awaitingIds = 0;
-        List<TrackedItemEvent> updates = new java.util.ArrayList<>();
+        List<TrackedItemEvent> updates = new ArrayList<>();
         PlayerInventory inv = player.getInventory();
         ItemStack[] contents = inv.getContents();
         for (int i = 0; i < contents.length; i++) {
@@ -233,6 +235,10 @@ public class TrackingManager {
 
     /** Handles a death: broadcasts for any tracked item that actually drops. */
     public void handleDeath(PlayerDeathEvent event) {
+        handleDeath(event, null);
+    }
+
+    void handleDeath(PlayerDeathEvent event, @Nullable String playerName) {
         List<ItemStack> drops = event.getDrops();
         // Paper also makes deaths cancellable. The listener ignores cancelled events.
         if (event.getKeepInventory() || drops.isEmpty()) {
@@ -244,7 +250,7 @@ public class TrackingManager {
             excluded.add(keys.getId(kept));
         }
         String announcement = config.getDeathBroadcast();
-        List<TrackedItemEvent> updates = new java.util.ArrayList<>();
+        List<TrackedItemEvent> updates = new ArrayList<>();
         boolean changed = false;
         for (ItemStack drop : drops) {
             Integer id = keys.getId(drop);
@@ -257,7 +263,7 @@ public class TrackingManager {
                     continue;
                 }
                 if (record.hasCurrentOwner()) {
-                    String name = record.getCurrentOwnerName();
+                    String name = playerName == null ? record.getCurrentOwnerName() : playerName;
                     record.clearCurrentOwner();
                     data.ownerChanged(record);
                     updates.add(new TrackedItemEvent(Cause.DEATH, CatalogService.snapshot(record), name));
@@ -289,6 +295,10 @@ public class TrackingManager {
 
     /** Called when a tracked item is dropped by a player (no longer owned). */
     public void handleManualDrop(ItemStack item) {
+        handleManualDrop(item, null);
+    }
+
+    void handleManualDrop(ItemStack item, @Nullable String playerName) {
         TrackedItemEvent update;
         Integer id = keys.getId(item);
         if (id == null) {
@@ -299,7 +309,7 @@ public class TrackingManager {
             if (record == null || !record.hasCurrentOwner()) {
                 return;
             }
-            String name = record.getCurrentOwnerName();
+            String name = playerName == null ? record.getCurrentOwnerName() : playerName;
             record.clearCurrentOwner();
             data.ownerChanged(record);
             update = new TrackedItemEvent(Cause.DROPPED, CatalogService.snapshot(record), name);
@@ -330,8 +340,7 @@ public class TrackingManager {
         if (record == null) {
             return null;
         }
-        data.save();
-        cleanOnlineItems(Map.of(id, record));
+        afterRemoval(Map.of(id, record));
         return record;
     }
 
@@ -343,9 +352,20 @@ public class TrackingManager {
      */
     public int resetAll() {
         Map<Integer, TrackedItem> removed = data.drain();
-        data.save();
-        cleanOnlineItems(removed);
+        afterRemoval(removed);
         return removed.size();
+    }
+
+    private void afterRemoval(Map<Integer, TrackedItem> removed) {
+        if (data instanceof SqlDataManager) {
+            // JDBC has already committed the deletion. Return to Bukkit for inventory work.
+            if (plugin.isEnabled()) {
+                plugin.getTasks().later(() -> cleanOnlineItems(removed));
+            }
+        } else {
+            data.save();
+            cleanOnlineItems(removed);
+        }
     }
 
     /** Decode snapshots only for items actually held, including those on cursors. */

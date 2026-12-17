@@ -41,6 +41,14 @@ class TrackedItemsCommandTest {
     }
 
     @Test
+    void rewardCommandsAreRestrictedToAdmins() {
+        when(sender.hasPermission("trackeditems.admin")).thenReturn(false);
+        handler.onCommand(sender, command, "ti", new String[]{"reward", "give", "Alex", "comet"});
+        verify(config).send(sender, "no-permission");
+        assertEquals(List.of(), handler.onTabComplete(sender, command, "ti", new String[]{"reward", ""}));
+    }
+
+    @Test
     void reloadReportsTheInvalidSettingToTheAdmin() {
         String problem = "In config.yml, set gui.rows to a whole number without quotes.";
         when(config.reloadWithError()).thenReturn(problem);

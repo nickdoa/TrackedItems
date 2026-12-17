@@ -85,11 +85,11 @@ public class TrackingListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent event) {
-        tracking.handleManualDrop(event.getItemDrop().getItemStack());
+        tracking.handleManualDrop(event.getItemDrop().getItemStack(), event.getPlayer().getName());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) {
-        tracking.handleDeath(event);
+        tracking.handleDeath(event, event.getEntity().getName());
     }
 }

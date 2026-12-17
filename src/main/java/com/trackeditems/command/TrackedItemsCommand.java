@@ -23,6 +23,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Handles {@code /trackeditems} and its alias {@code /ti}:
@@ -66,16 +68,35 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
-    private void execute(CommandSender sender, String[] args) {
-        try {
-            dispatch(sender, args);
-        } catch (SqlDataManager.StorageUnavailable ex) {
-            config.send(sender, "storage-unavailable");
-            plugin.getLogger().severe("Could not confirm the requested catalog change. Check SQL connectivity.");
+    private <T> void editCatalog(CommandSender sender, Supplier<T> edit, Consumer<T> reply) {
+        if (!(data instanceof SqlDataManager sql)) {
+            reply.accept(edit.get());
+            return;
+        }
+        sql.submit(() -> {
+            try {
+                T result = edit.get();
+                respond(sender, () -> reply.accept(result));
+            } catch (SqlDataManager.StorageUnavailable ex) {
+                plugin.getLogger().severe("Could not confirm the requested catalog change. Check SQL connectivity.");
+                respond(sender, () -> config.send(sender, "storage-unavailable"));
+            }
+        });
+    }
+
+    private void respond(CommandSender sender, Runnable response) {
+        if (plugin.isEnabled()) {
+            plugin.getTasks().later(() -> {
+                if (sender instanceof Player player) {
+                    plugin.getTasks().runFor(player, response);
+                } else {
+                    response.run();
+                }
+            });
         }
     }
 
-    private void dispatch(CommandSender sender, String[] args) {
+    private void execute(CommandSender sender, String[] args) {
         if (args.length == 0) {
             openGui(sender);
             return;
@@ -168,11 +189,19 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             config.send(sender, "not-tracked");
             return;
         }
-        if (id != null) {
-            tracking.removeTracked(id);
+        if (id == null) {
+            player.getInventory().setItemInMainHand(cleaned);
+            config.send(sender, "unmarked");
+            return;
         }
-        player.getInventory().setItemInMainHand(cleaned);
-        config.send(sender, "unmarked");
+        editCatalog(sender, () -> tracking.removeTracked(id), removed -> {
+            // A retired copy may have no database row. Never overwrite a new item in the slot.
+            ItemStack current = player.getInventory().getItemInMainHand();
+            if (id.equals(keys.getId(current)) && tracking.unmarkItem(current)) {
+                player.getInventory().setItemInMainHand(current);
+            }
+            config.send(sender, "unmarked");
+        });
     }
 
     private void doReload(CommandSender sender) {
@@ -220,13 +249,23 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             return;
         }
         TrackedItem.Ownership owner = record.getOwnership();
-        if (!args[1].equalsIgnoreCase(ownerArgument(owner))
-                || tracking.removeTracked(id, owner) == null) {
+        if (!args[1].equalsIgnoreCase(ownerArgument(owner))) {
             config.send(sender, "remove-owner-mismatch", "{id}", String.valueOf(id),
                     "{player}", args[1]);
             return;
         }
 
+        editCatalog(sender, () -> tracking.removeTracked(id, owner), removed -> {
+            if (removed == null) {
+                config.send(sender, "remove-owner-mismatch", "{id}", String.valueOf(id), "{player}", args[1]);
+                return;
+            }
+            removedMessage(sender, removed, owner);
+        });
+    }
+
+    private void removedMessage(CommandSender sender, TrackedItem record, TrackedItem.Ownership owner) {
+        int id = record.getId();
         String name = record.getLastName();
         if (name == null || name.isEmpty()) {
             name = "Tracked Item";
@@ -246,8 +285,8 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             config.send(sender, "reset-confirm", "{count}", String.valueOf(data.size()));
             return;
         }
-        int removed = tracking.resetAll();
-        config.send(sender, "reset-done", "{count}", String.valueOf(removed));
+        editCatalog(sender, tracking::resetAll,
+                removed -> config.send(sender, "reset-done", "{count}", String.valueOf(removed)));
     }
 
     @Nullable

@@ -131,6 +131,7 @@ public final class SqlDataManager extends DataManager {
     @Override public synchronized void ownerChanged(TrackedItem item) {
         int id = item.getId();
         if (get(id) == item) {
+            super.ownerChanged(item);
             var previous = pending.get(id);
             pending.put(id, SqlCatalog.Write.capture(item, previous != null && previous.insert()));
         }
@@ -142,6 +143,13 @@ public final class SqlDataManager extends DataManager {
                 queued.set(false);
                 save();
             });
+        }
+    }
+
+    /** Run administrative mutations in order with other writes, never on the player thread. */
+    public synchronized void submit(Runnable edit) {
+        if (running) {
+            worker.execute(edit);
         }
     }
 
@@ -217,10 +225,14 @@ public final class SqlDataManager extends DataManager {
                 exchange();
                 synchronized (this) {
                     TrackedItem item = get(id);
-                    if (item == null || (expected != null && item.getOwnership() != expected)
-                            || store.retire(id, cursor) == 0) {
+                    if (item == null || (expected != null && item.getOwnership() != expected)) {
                         return null;
                     }
+                }
+                if (store.retire(id, cursor) == 0) {
+                    return null;
+                }
+                synchronized (this) {
                     pending.remove(id);
                     return super.remove(id);
                 }
@@ -236,10 +248,15 @@ public final class SqlDataManager extends DataManager {
         synchronized (io) {
             try {
                 exchange();
+                store.retire(0, cursor);
                 synchronized (this) {
-                    store.retire(0, cursor);
-                    pending.clear();
-                    return super.drain();
+                    // Preserve any fresh claims that arrived after the last exchange.
+                    Map<Integer, TrackedItem> removed = new HashMap<>(super.drain());
+                    pending.entrySet().removeIf(entry -> !entry.getValue().insert());
+                    for (int id : pending.keySet()) {
+                        super.put(removed.remove(id));
+                    }
+                    return Map.copyOf(removed);
                 }
             } catch (SQLException ex) {
                 throw new StorageUnavailable(ex);
@@ -254,7 +271,15 @@ public final class SqlDataManager extends DataManager {
     @Override public void close() {
         synchronized (this) {
             running = false;
+            worker.shutdown();
+        }
+        try {
+            if (!worker.awaitTermination(8, TimeUnit.SECONDS)) {
+                worker.shutdownNow();
+            }
+        } catch (InterruptedException ex) {
             worker.shutdownNow();
+            Thread.currentThread().interrupt();
         }
         synchronized (io) {
             try {
