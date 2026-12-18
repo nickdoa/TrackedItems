@@ -9,6 +9,7 @@
   &nbsp; · &nbsp; <a href="src/main/resources/config.yml">Configuration</a>
   &nbsp; · &nbsp; <a href="src/main/resources/guis.yml">Catalog</a>
   &nbsp; · &nbsp; <a href="src/main/resources/messages.yml">Messages</a>
+  &nbsp; · &nbsp; <a href="docs/integrations.md">Integrations</a>
 </p>
 
 ![Every item has a story. A numbered sword in the catalog shows its first and current owners alongside the original enchantments.](docs/images/item-story.png)
@@ -26,7 +27,9 @@
 - **Live catalog** — Open `/ti` to browse every numbered item. The menu updates while you’re looking at it.
 - **Original and current owners** — See who claimed an item first, who has it now, and how long each has had it.
 - **Death announcements** — When a tracked item drops on death, players can hover over its name in chat.
-- **Persistent records** — The catalog and the next available number survive restarts in `data.yml`.
+- **Persistent records** — Keep your catalog in YAML or SQLite, or share ownership and item numbers across servers with MySQL.
+- **Crate rewards** — Save one sword and give each winner a freshly numbered copy. Use a console command or map an ExcellentCrates reward.
+- **Integrations** — Show counts and owners with PlaceholderAPI, send announcements to Discord, or build your own integration with the [Bukkit service and events](docs/integrations.md#developer-api).
 - **Custom catalog** — Choose the slots for items, buttons, and decorations. Show the current page and item count in button names or lore.
 - **Colors and gradients** — Style new item numbers, titles, lore, and chat with two-color gradients, hex colors, or familiar `&` codes.
 - **Optional sounds** — Play a sound when a player earns a number, opens the menu, changes page, or clicks an unavailable arrow.
@@ -51,7 +54,11 @@ Use `/ti` or `/trackeditems`.
 | `/ti unmark` | Clear the held template or remove its number and catalog entry. You keep the item. |
 | `/ti remove <player> <id>` | Remove one record after checking its current owner. Tab completes owners and numbers. |
 | `/ti reset` | Show the confirmation prompt. Run `/ti reset confirm` to clear the entire catalog. |
-| `/ti reload` | Reload all three settings files and close open catalogs. |
+| `/ti reward save <key>` | Save a copy of one held, unnumbered reward. |
+| `/ti reward give <player> <key>` | Give a fresh copy to an online player. Also works from the console. |
+| `/ti reward list` | Show the saved reward keys. |
+| `/ti reward delete <key>` | Delete the saved template. Players keep their items. |
+| `/ti reload` | Reload settings and close open catalogs. Storage changes require a restart. |
 | `/ti about` | Show plugin details and command help. |
 
 <details>
@@ -68,7 +75,7 @@ Removal and reset clear the numbers on items held by online players. Copies in c
 | Permission | Default | Access |
 | --- | --- | --- |
 | `trackeditems.use` | Everyone | Open the catalog. |
-| `trackeditems.admin` | Operators | Mark, unmark, remove, reset, and reload. |
+| `trackeditems.admin` | Operators | Manage items and saved rewards, reset the catalog, and reload settings. |
 
 Anyone can use `/ti about`. By default, players with `trackeditems.admin` are skipped during ownership scans.
 
@@ -81,13 +88,13 @@ Anyone can use `/ti about`. By default, players with `trackeditems.admin` are sk
 <details>
 <summary>Tested versions and server differences</summary>
 
-| Server | Minecraft versions tested with the current source | Java |
+| Server | Minecraft versions tested across releases | Java |
 | --- | --- | --- |
 | Paper | 1.21, 1.21.1, 1.21.4, 1.21.8, 1.21.10, 1.21.11 | 21 |
 | Spigot, Purpur, Folia | 1.21.11 | 21 |
 | Paper | 26.1.2, 26.2, 26.3 | 25 |
 
-The shared plugin code also passed API checks against every Spigot version from 1.21 through 1.21.11. The table lists only versions tested on a running server. Servers below 1.21 cannot load this build.
+The 1.2.0 integrations were tested on Paper 1.21.11 with Java 21. The other server versions in this table were tested with earlier releases. Servers below 1.21 cannot load this build.
 
 On Spigot, direct grants from other plugins may take until the next scan to appear. Death messages show a text tooltip with the name, visible enchantments, and lore. Paper and its forks provide native item previews and extra inventory events. On Folia, cleanup in another region may take an extra tick.
 
@@ -97,7 +104,7 @@ On Spigot, direct grants from other plugins may take until the next scan to appe
 
 1. [Download TrackedItems from SpigotMC](https://www.spigotmc.org/resources/tracked-items-track-legendary-items-across-your-server.141458/) or build from source below for the latest settings and compatibility fixes.
 2. Place the JAR in your server’s `plugins/` folder and restart.
-3. Open `plugins/TrackedItems/` and edit the files below. Keep `data.yml` in your server backups. It holds the item records and the next number.
+3. Open `plugins/TrackedItems/` and edit the files below. Back up this folder and the active catalog. The default catalog is `data.yml`.
 4. Run `/ti reload`. Hold an item, run `/ti mark`, and give it to a player without admin permissions.
 
 | File | What you can change |
@@ -105,8 +112,11 @@ On Spigot, direct grants from other plugins may take until the next scan to appe
 | [config.yml](src/main/resources/config.yml) | Number style, inventory checks, excluded worlds and game modes, death announcements, and sounds |
 | [guis.yml](src/main/resources/guis.yml) | Title, rows, item slots, decorations, buttons, refresh interval, and ownership lore |
 | [messages.yml](src/main/resources/messages.yml) | Chat prefix, command replies, error messages, and `/ti about` |
+| [integrations.yml](src/main/resources/integrations.yml) | Discord notifications, ExcellentCrates mappings, YAML, SQLite, and shared MySQL settings |
 
-**Upgrading to 1.1.0?** Replace the old JAR and restart. On first load, TrackedItems backs up your old `config.yml` (for example, `config-backup-v3.yml`) and moves `gui` and `tracked-item-lore` into `guis.yml`. If you already have a `guis.yml`, its values take priority. Your existing numbered items keep their styling.
+**Upgrading to 1.2.0?** Stop the server, back up the plugin folder, replace the old JAR, and start the server. Existing YAML catalogs stay active. To share a catalog, follow the [MySQL migration instructions](docs/integrations.md#storage-and-networks) before enabling a second server.
+
+For pre-1.1 configs, TrackedItems backs up the old `config.yml` and moves `gui` and `tracked-item-lore` into `guis.yml`. Existing menu settings take priority.
 
 <details>
 <summary>Give new numbers a gradient and customize the catalog</summary>
@@ -173,7 +183,7 @@ Use JDK 21. On Windows, the included script downloads Gradle 8.14.3 on first use
 gradlew.bat build
 ```
 
-With Gradle 8.14.3 installed, use `gradle build` on other platforms. The build runs the tests and produces `build/libs/TrackedItems-1.1.0.jar`.
+With Gradle 8.14.3 installed, use `gradle build` on other platforms. The build runs the tests and produces `build/libs/TrackedItems-1.2.0.jar`.
 
 For a quick in-game check, transfer a numbered item between players, verify both owners in the catalog, then restart and check again. On Folia, try removing an item held by someone in another region.
 
