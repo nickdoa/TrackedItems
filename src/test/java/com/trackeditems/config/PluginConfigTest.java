@@ -355,6 +355,33 @@ class PluginConfigTest {
     }
 
     @Test
+    void rejectsStorageChangesAtReloadAndInvalidCrateMappings() throws IOException {
+        assertNull(config.reloadWithError());
+        var initial = config.integrations();
+        Path file = folder.resolve("integrations.yml");
+        Files.writeString(file, "storage: {type: sqlite}\n");
+        assertTrue(config.reloadWithError().contains("restart"));
+        assertSame(initial, config.integrations());
+        Files.writeString(file, "crates: {excellentcrates: ['one:top=red','one:top=blue']}\n");
+        assertTrue(config.reloadWithError().contains("excellentcrates"));
+        assertSame(initial, config.integrations());
+        Files.writeString(file, "crates: {excellentcrates: ['One:Top=Blue']}\n");
+        assertNull(config.reloadWithError());
+        assertEquals("blue", config.integrations().crateRewards().get("one:top"));
+    }
+
+    @Test
+    void invalidIntegrationYamlDoesNotExposeSecrets() throws IOException {
+        assertTrue(config.reload());
+        Path file = folder.resolve("integrations.yml");
+        Files.writeString(file, "discord: {webhook: [secret-token\n");
+        assertTrue(config.reloadWithError().contains("integrations.yml"));
+        verify(plugin.getLogger(), never()).severe(contains("secret-token"));
+        Files.writeString(file, "storage: {mysql: {prefix: 'bad name'}}\n");
+        assertTrue(config.reloadWithError().contains("storage.mysql"));
+    }
+
+    @Test
     void mutedDropsStillClearTheOwnerAndSchedulePersistence() throws IOException {
         Files.writeString(folder.resolve("config.yml"), "config-version: 2\nbroadcasts:\n  enabled: false\n");
         assertTrue(config.reload());

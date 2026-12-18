@@ -5,7 +5,6 @@ import com.trackeditems.integration.CatalogService;
 import com.trackeditems.integration.CrateRewards;
 import com.trackeditems.integration.DiscordAnnouncements;
 import com.trackeditems.integration.TrackedPlaceholders;
-import org.bukkit.plugin.ServicePriority;
 import com.trackeditems.command.TrackedItemsCommand;
 import com.trackeditems.config.PluginConfig;
 import com.trackeditems.data.DataManager;
@@ -19,6 +18,7 @@ import com.trackeditems.tracking.TrackingListener;
 import com.trackeditems.tracking.TrackingManager;
 import com.trackeditems.util.ItemKeys;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**

@@ -33,6 +33,7 @@ public class DataManager {
     // Region threads use this manager's monitor for compound catalog operations.
     private Map<Integer, TrackedItem> items = new LinkedHashMap<>();
     private List<TrackedItem> sorted;
+    private long catalogVersion;
     private Runnable pendingSave;
     private boolean loaded;
     private int nextId = 1;
@@ -68,6 +69,7 @@ public class DataManager {
     }
 
     private void loadCatalog() {
+        catalogVersion++;
         loaded = false;
         items.clear();
         sorted = null;
@@ -233,7 +235,10 @@ public class DataManager {
     public void requestIds(UUID player, int count, Runnable ready) {}
 
     /** A SQL backend only writes rows whose owner or display name actually changed. */
-    public void ownerChanged(TrackedItem item) {}
+    public synchronized void ownerChanged(TrackedItem item) { catalogVersion++; }
+
+    /** Cache invalidation for scoreboard counts, independent of disk flushes. */
+    public synchronized long catalogVersion() { return catalogVersion; }
 
     public void close() { save(); }
 
@@ -252,6 +257,7 @@ public class DataManager {
         }
         nextId = Math.max(nextId, Math.incrementExact(record.getId()));
         items.put(record.getId(), record);
+        catalogVersion++;
         sorted = null;
     }
 
@@ -267,6 +273,7 @@ public class DataManager {
     /** Removes a single tracked record. Caller is responsible for save(). */
     @Nullable
     public synchronized TrackedItem remove(int id) {
+        catalogVersion++;
         sorted = null;
         return items.remove(id);
     }
@@ -278,6 +285,7 @@ public class DataManager {
 
     /** Detach the entire old catalog so region tasks clean only the records reset removed. */
     public synchronized Map<Integer, TrackedItem> drain() {
+        catalogVersion++;
         Map<Integer, TrackedItem> removed = items;
         items = new LinkedHashMap<>();
         sorted = null;

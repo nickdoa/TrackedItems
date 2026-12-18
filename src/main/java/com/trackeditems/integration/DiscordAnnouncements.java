@@ -33,7 +33,7 @@ public final class DiscordAnnouncements implements Listener, AutoCloseable {
     private final AtomicLong nextWarning = new AtomicLong();
     private final ThreadPoolExecutor queue = new ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(100), Thread.ofPlatform().daemon().name("TrackedItems-Discord").factory());
-    private HttpClient client;
+    private volatile HttpClient client;
 
     public DiscordAnnouncements(PluginConfig config, Logger logger) {
         this.config = config;

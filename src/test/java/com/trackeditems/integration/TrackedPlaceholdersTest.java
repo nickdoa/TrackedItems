@@ -31,6 +31,8 @@ class TrackedPlaceholdersTest {
         assertEquals("Alex", expansion.onRequest(null, "original_12"));
         assertEquals("Sword", expansion.onRequest(null, "name_12"));
         item.clearCurrentOwner();
+        verify(data, times(1)).getAllSorted();
+        when(data.catalogVersion()).thenReturn(1L);
         assertEquals("None", expansion.onRequest(null, "owner_12"));
         assertEquals("1", expansion.onRequest(null, "unowned"));
         assertEquals("0", expansion.onRequest(null, "owned"));

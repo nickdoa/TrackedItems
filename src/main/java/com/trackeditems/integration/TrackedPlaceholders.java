@@ -9,12 +9,35 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /** Only loaded if PlaceholderAPI is installed. No inventory or database access on scoreboard threads. */
 public final class TrackedPlaceholders extends PlaceholderExpansion {
     private final DataManager data;
     private final String version;
+    private long countedAt = -1;
+    private final Map<UUID, Integer> first = new HashMap<>();
+    private final Map<UUID, Integer> owned = new HashMap<>();
+
+    private int count(String key, UUID id) {
+        synchronized (data) {
+            if (data.catalogVersion() != countedAt) {
+                first.clear();
+                owned.clear();
+                for (TrackedItem item : data.getAllSorted()) {
+                    first.merge(item.getOriginalOwner(), 1, Integer::sum);
+                    owned.merge(item.getCurrentOwner(), 1, Integer::sum);
+                }
+                countedAt = data.catalogVersion();
+            }
+            if (key.equals("unowned")) {
+                return owned.getOrDefault(null, 0);
+            }
+            return id == null ? 0 : (key.equals("first") ? first : owned).getOrDefault(id, 0);
+        }
+    }
 
     TrackedPlaceholders(DataManager data, String version) {
         this.data = data;
@@ -43,18 +66,7 @@ public final class TrackedPlaceholders extends PlaceholderExpansion {
         }
         if (key.equals("owned") || key.equals("first") || key.equals("unowned")) {
             UUID id = player == null ? null : player.getUniqueId();
-            int count = 0;
-            for (TrackedItem item : data.getAllSorted()) {
-                boolean matches = switch (key) {
-                    case "first" -> item.getOriginalOwner().equals(id);
-                    case "owned" -> id != null && id.equals(item.getCurrentOwner());
-                    default -> !item.hasCurrentOwner();
-                };
-                if (matches) {
-                    count++;
-                }
-            }
-            return Integer.toString(count);
+            return Integer.toString(count(key, id));
         }
         int split = key.indexOf('_');
         if (split < 0) {
