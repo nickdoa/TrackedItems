@@ -1,6 +1,9 @@
 package com.trackeditems.tracking;
 
 import com.trackeditems.TrackedItemsPlugin;
+import com.trackeditems.api.TrackedItemEvent;
+import com.trackeditems.api.TrackedItemEvent.Cause;
+import com.trackeditems.integration.CatalogService;
 import com.trackeditems.config.PluginConfig;
 import com.trackeditems.data.DataManager;
 import com.trackeditems.data.TrackedItem;
@@ -20,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * The heart of the plugin: assigns tracked numbers to template items the moment
@@ -37,6 +41,11 @@ public class TrackingManager {
     private final DataManager data;
     private final ItemKeys keys;
     private final Set<UUID> pendingScans = ConcurrentHashMap.newKeySet();
+    private Consumer<TrackedItemEvent> events = ignored -> {};
+
+    public void onChange(Consumer<TrackedItemEvent> events) {
+        this.events = events;
+    }
 
     @Nullable
     private Runnable scanTask;
@@ -71,7 +80,11 @@ public class TrackingManager {
     /** Schedules a one-tick-later scan of a single player (used by events). */
     public void scheduleProcess(Player player) {
         UUID id = player.getUniqueId();
-        if (!plugin.isEnabled() || !pendingScans.add(id)) {
+        if (!pendingScans.add(id)) {
+            return;
+        }
+        if (!plugin.isEnabled()) {
+            pendingScans.remove(id);
             return;
         }
         plugin.getTasks().nextTick(player, () -> {
@@ -98,6 +111,7 @@ public class TrackingManager {
 
         boolean changed = false;
         boolean numbered = false;
+        List<TrackedItemEvent> updates = new java.util.ArrayList<>();
         PlayerInventory inv = player.getInventory();
         ItemStack[] contents = inv.getContents();
         for (int i = 0; i < contents.length; i++) {
@@ -107,10 +121,10 @@ public class TrackingManager {
             }
             int id = keys.inspect(item);
             if (id > 0) {
-                changed |= updateOwnership(player.getUniqueId(), player.getName(), id);
+                changed |= updateOwnership(player.getUniqueId(), player.getName(), id, updates);
             } else if (id == ItemKeys.TEMPLATE && item.getAmount() == 1) {
                 // A stack would copy the same ID onto both halves when split.
-                ItemStack assigned = assignNew(player, item);
+                ItemStack assigned = assignNew(player, item, updates);
                 if (assigned != null) {
                     inv.setItem(i, assigned);
                     numbered = true;
@@ -125,6 +139,7 @@ public class TrackingManager {
         if (numbered) {
             config.playSound(player, "assigned");
         }
+        updates.forEach(events);
     }
 
     /**
@@ -134,7 +149,7 @@ public class TrackingManager {
      * @return the new (prefixed) item to place back in the slot, or {@code null} on failure
      */
     @Nullable
-    private ItemStack assignNew(Player player, ItemStack templateItem) {
+    private ItemStack assignNew(Player player, ItemStack templateItem, List<TrackedItemEvent> updates) {
         // Snapshot of the original (before the prefix) for GUI display.
         ItemStack snapshot = templateItem.clone();
         snapshot.setAmount(1);
@@ -161,7 +176,9 @@ public class TrackingManager {
         if (!result.setItemMeta(meta)) {
             return null;
         }
-        data.put(new TrackedItem(id, owner, name, now, owner, name, now, encoded, originalName));
+        TrackedItem record = new TrackedItem(id, owner, name, now, owner, name, now, encoded, originalName);
+        data.put(record);
+        updates.add(new TrackedItemEvent(Cause.ASSIGNED, CatalogService.snapshot(record), name));
 
         plugin.getLogger().info("Assigned tracked item #" + id + " to "
                 + player.getName() + " (" + originalName + ").");
@@ -173,14 +190,15 @@ public class TrackingManager {
      *
      * @return true if the record changed (and needs saving)
      */
-    private boolean updateOwnership(UUID owner, String name, int id) {
+    private boolean updateOwnership(UUID owner, String name, int id, List<TrackedItemEvent> updates) {
         synchronized (data) {
             TrackedItem record = data.get(id);
             if (record == null) {
                 return false; // Never recreate retired IDs from stale copies.
             }
             boolean changed = false;
-            if (!owner.equals(record.getCurrentOwner())) {
+            boolean transfer = !owner.equals(record.getCurrentOwner());
+            if (transfer) {
                 record.setCurrentOwner(owner, name);
                 changed = true;
             } else if (!name.equals(record.getCurrentOwnerName())) {
@@ -190,6 +208,9 @@ public class TrackingManager {
             if (owner.equals(record.getOriginalOwner()) && !name.equals(record.getOriginalOwnerName())) {
                 record.setOriginalOwnerName(name);
                 changed = true;
+            }
+            if (transfer) {
+                updates.add(new TrackedItemEvent(Cause.TRANSFERRED, CatalogService.snapshot(record), name));
             }
             return changed;
         }
@@ -212,6 +233,7 @@ public class TrackingManager {
             excluded.add(keys.getId(kept));
         }
         String announcement = config.getDeathBroadcast();
+        List<TrackedItemEvent> updates = new java.util.ArrayList<>();
         boolean changed = false;
         for (ItemStack drop : drops) {
             Integer id = keys.getId(drop);
@@ -224,7 +246,9 @@ public class TrackingManager {
                     continue;
                 }
                 if (record.hasCurrentOwner()) {
+                    String name = record.getCurrentOwnerName();
                     record.clearCurrentOwner();
+                    updates.add(new TrackedItemEvent(Cause.DEATH, CatalogService.snapshot(record), name));
                     changed = true;
                 }
             }
@@ -236,6 +260,7 @@ public class TrackingManager {
         if (changed) {
             data.requestSave();
         }
+        updates.forEach(events);
     }
 
     private void broadcastDeathDrop(Player player, ItemStack item, String fmt) {
@@ -252,6 +277,7 @@ public class TrackingManager {
 
     /** Called when a tracked item is dropped by a player (no longer owned). */
     public void handleManualDrop(ItemStack item) {
+        TrackedItemEvent update;
         Integer id = keys.getId(item);
         if (id == null) {
             return;
@@ -261,9 +287,12 @@ public class TrackingManager {
             if (record == null || !record.hasCurrentOwner()) {
                 return;
             }
+            String name = record.getCurrentOwnerName();
             record.clearCurrentOwner();
+            update = new TrackedItemEvent(Cause.DROPPED, CatalogService.snapshot(record), name);
         }
         data.requestSave();
+        events.accept(update);
     }
 
     // ------------------------------------------------------------------

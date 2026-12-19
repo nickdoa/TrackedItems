@@ -1,5 +1,8 @@
 package com.trackeditems;
 
+import com.trackeditems.api.TrackedItemsApi;
+import com.trackeditems.integration.CatalogService;
+import org.bukkit.plugin.ServicePriority;
 import com.trackeditems.command.TrackedItemsCommand;
 import com.trackeditems.config.PluginConfig;
 import com.trackeditems.data.DataManager;
@@ -45,6 +48,9 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         // Managers.
         this.guiManager = new GuiManager(this, pluginConfig, dataManager, itemKeys);
         this.trackingManager = new TrackingManager(this, pluginConfig, dataManager, itemKeys);
+        trackingManager.onChange(getServer().getPluginManager()::callEvent);
+        var api = new CatalogService(dataManager, itemKeys, trackingManager);
+        getServer().getServicesManager().register(TrackedItemsApi.class, api, this, ServicePriority.Normal);
 
         // Command.
         TrackedItemsCommand command =
