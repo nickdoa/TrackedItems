@@ -2,6 +2,7 @@ package com.trackeditems;
 
 import com.trackeditems.api.TrackedItemsApi;
 import com.trackeditems.integration.CatalogService;
+import com.trackeditems.integration.TrackedPlaceholders;
 import org.bukkit.plugin.ServicePriority;
 import com.trackeditems.command.TrackedItemsCommand;
 import com.trackeditems.config.PluginConfig;
@@ -29,6 +30,7 @@ public final class TrackedItemsPlugin extends JavaPlugin {
     private ItemKeys itemKeys;
     private GuiManager guiManager;
     private TrackingManager trackingManager;
+    private Runnable unregisterPlaceholders;
 
     @Override
     public void onEnable() {
@@ -51,6 +53,9 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         trackingManager.onChange(getServer().getPluginManager()::callEvent);
         var api = new CatalogService(dataManager, itemKeys, trackingManager);
         getServer().getServicesManager().register(TrackedItemsApi.class, api, this, ServicePriority.Normal);
+        if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            unregisterPlaceholders = TrackedPlaceholders.install(this);
+        }
 
         // Command.
         TrackedItemsCommand command =
@@ -80,6 +85,10 @@ public final class TrackedItemsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (unregisterPlaceholders != null) {
+            unregisterPlaceholders.run();
+            unregisterPlaceholders = null;
+        }
         if (trackingManager != null) {
             trackingManager.stopScanTask();
         }

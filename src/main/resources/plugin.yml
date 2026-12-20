@@ -3,6 +3,7 @@ version: '${version}'
 main: com.trackeditems.TrackedItemsPlugin
 api-version: '1.21'
 folia-supported: true
+softdepend: [PlaceholderAPI]
 authors: [nickdoa]
 description: A tracked item catalog system. Mark items as templates; once a player obtains one it is assigned a unique tracked number and listed in the catalog GUI.
 website: https://github.com/nickdoa/TrackedItems
