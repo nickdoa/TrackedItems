@@ -4,6 +4,7 @@
 #   1. Pick a style for new item numbers under settings.number-style.
 #   2. Edit guis.yml for catalog titles, buttons, decorations and item lore.
 #   3. Edit messages.yml for command replies, the prefix and /ti about.
+#      Optional integrations have their own file, integrations.yml.
 #   4. Save, run /ti reload, then open /ti to check your changes.
 #
 # A successful reload closes open catalogs. If an edit fails, previous settings

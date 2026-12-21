@@ -24,7 +24,7 @@ final class SettingsFiles {
             "reloaded", "{prefix}&aReloaded config.yml and messages.yml.");
 
     private final TrackedItemsPlugin plugin;
-    private final Document config, menus, messages;
+    private final Document config, menus, messages, integrations;
     private final int version;
 
     SettingsFiles(TrackedItemsPlugin plugin) throws IOException, InvalidConfigurationException {
@@ -32,6 +32,7 @@ final class SettingsFiles {
         config = new Document(plugin, "config.yml");
         menus = new Document(plugin, "guis.yml");
         messages = new Document(plugin, "messages.yml");
+        integrations = new Document(plugin, "integrations.yml");
         version = config.fresh ? VERSION : config.yaml.getInt("config-version", 0);
         if (version > VERSION) {
             throw new InvalidConfigurationException("This config.yml was written by a newer version of TrackedItems.");
@@ -49,7 +50,9 @@ final class SettingsFiles {
             config.changed = true;
         }
         OLD_MESSAGES.forEach((key, old) -> {
-            if (old.equals(messages.yaml.get(key)) && messages.defaults.isString(key)) {
+            boolean previousReply = key.equals("reloaded") && "{prefix}&aReloaded config.yml, guis.yml and messages.yml."
+                    .equals(messages.yaml.get(key));
+            if ((previousReply || old.equals(messages.yaml.get(key))) && messages.defaults.isString(key)) {
                 messages.yaml.set(key, messages.defaults.getString(key));
                 messages.changed = true;
             }
@@ -69,7 +72,7 @@ final class SettingsFiles {
             messages.updateHint("no-next-page", "set gui.hide-arrows-when-unavailable to true in config.yml.",
                     "set gui.hide-arrows-when-unavailable to true in guis.yml.");
         }
-        for (Document file : List.of(config, menus, messages)) {
+        for (Document file : List.of(config, menus, messages, integrations)) {
             boolean upgrading = version < VERSION && (file == config || (file == menus && menus.fresh));
             file.merge(file.defaults, null, upgrading);
         }
@@ -78,6 +81,7 @@ final class SettingsFiles {
     YamlConfiguration config() { return config.yaml; }
     YamlConfiguration menus() { return menus.yaml; }
     YamlConfiguration messages() { return messages.yaml; }
+    YamlConfiguration integrations() { return integrations.yaml; }
 
     void save() throws IOException {
         Files.createDirectories(config.path.getParent());
@@ -95,6 +99,7 @@ final class SettingsFiles {
         // Always save the migrated sections before removing them from config.yml.
         menus.save();
         messages.save();
+        integrations.save();
         config.save();
     }
 
@@ -122,6 +127,10 @@ final class SettingsFiles {
                 try {
                     yaml.load(path.toFile());
                 } catch (InvalidConfigurationException ex) {
+                    if (name.equals("integrations.yml")) {
+                        // Parser diagnostics can include entire lines containing credentials.
+                        throw new InvalidConfigurationException("Check the YAML syntax in integrations.yml.");
+                    }
                     throw new InvalidConfigurationException("Check the YAML syntax in " + name + ".", ex);
                 }
             }

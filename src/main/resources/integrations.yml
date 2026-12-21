@@ -1,0 +1,20 @@
+# TrackedItems  |  integrations.yml
+#
+# Keep this file private. Never post webhook URLs or database credentials in support chats.
+# PlaceholderAPI registers automatically if installed. Try /papi parse me %trackeditems_owned%
+
+# --- Discord -----------------------------------------------------------------
+# Create an incoming webhook in a regular Discord text channel. Either paste the
+# URL here or set TRACKEDITEMS_DISCORD_WEBHOOK in the server environment.
+# The environment variable takes priority. Set enabled to true and run /ti reload.
+# Use "" to silence an individual event. Player and role mentions are disabled.
+# {server} is the label below. {id}, {item} and {player} describe the local event.
+discord:
+  enabled: false
+  webhook: ""
+  server: "Survival"
+  messages:
+    assigned: "**{server}** · {player} claimed {item} (#{id})."
+    transferred: ""
+    dropped: ""
+    death: "**{server}** · {player} dropped {item} (#{id}) on death."

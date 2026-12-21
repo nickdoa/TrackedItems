@@ -57,7 +57,8 @@ public class PluginConfig {
 
     private record Settings(int scanIntervalSeconds, boolean ignoreAdmins, String numberStyle, GuiSettings gui,
                             @Nullable String deathBroadcast, Map<String, String> messages, List<String> about,
-                            Set<String> excludedWorlds, Set<GameMode> excludedModes, Map<String, String> sounds) {
+                            Set<String> excludedWorlds, Set<GameMode> excludedModes, Map<String, String> sounds,
+                            Integrations integrations) {
     }
 
     // Region threads always see a complete configuration, including message defaults.
@@ -67,7 +68,11 @@ public class PluginConfig {
         this.plugin = plugin;
     }
 
-    /** Load all three YAML files together. */
+    public Integrations integrations() {
+        return settings.integrations();
+    }
+
+    /** Load all settings together. */
     public boolean reload() {
         return reloadWithError() == null;
     }
@@ -127,7 +132,8 @@ public class PluginConfig {
                     cfg.getBoolean("settings.ignore-admins", true), numberStyle, gui,
                     cfg.getBoolean("broadcasts.enabled", true) ? cfg.getString("broadcasts.death-drop",
                             "&6&l[Tracked Items] &e{player} &7has died and dropped {item}") : null,
-                    Map.copyOf(messages), about, Set.copyOf(worlds), Set.copyOf(modes), Map.copyOf(sounds));
+                    Map.copyOf(messages), about, Set.copyOf(worlds), Set.copyOf(modes), Map.copyOf(sounds),
+                    Integrations.read(files.integrations()));
             files.save();
             settings = next;
             return null;

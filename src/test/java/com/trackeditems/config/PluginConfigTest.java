@@ -41,6 +41,7 @@ class PluginConfigTest {
     @BeforeEach
     void setup() throws IOException {
         when(plugin.getDataFolder()).thenReturn(folder.toFile());
+        when(plugin.getResource("integrations.yml")).thenAnswer(call -> getClass().getResourceAsStream("/integrations.yml"));
         when(plugin.getLogger()).thenReturn(mock(Logger.class));
         var description = mock(PluginDescriptionFile.class);
         when(plugin.getDescription()).thenReturn(description);

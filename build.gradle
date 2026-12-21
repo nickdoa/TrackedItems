@@ -25,6 +25,7 @@ sourceSets {
 }
 
 dependencies {
+    compileOnly "com.google.code.gson:gson:2.13.2"
     compileOnly("me.clip:placeholderapi:2.12.3") { transitive = false }
     testImplementation("me.clip:placeholderapi:2.12.3") { transitive = false }
     compileOnly "org.spigotmc:spigot-api:1.21.11-R0.1-SNAPSHOT"

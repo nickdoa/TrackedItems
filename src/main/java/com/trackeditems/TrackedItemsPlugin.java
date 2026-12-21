@@ -2,6 +2,7 @@ package com.trackeditems;
 
 import com.trackeditems.api.TrackedItemsApi;
 import com.trackeditems.integration.CatalogService;
+import com.trackeditems.integration.DiscordAnnouncements;
 import com.trackeditems.integration.TrackedPlaceholders;
 import org.bukkit.plugin.ServicePriority;
 import com.trackeditems.command.TrackedItemsCommand;
@@ -31,6 +32,7 @@ public final class TrackedItemsPlugin extends JavaPlugin {
     private GuiManager guiManager;
     private TrackingManager trackingManager;
     private Runnable unregisterPlaceholders;
+    private DiscordAnnouncements discord;
 
     @Override
     public void onEnable() {
@@ -69,6 +71,8 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         }
 
         // Listeners.
+        discord = new DiscordAnnouncements(pluginConfig, getLogger());
+        getServer().getPluginManager().registerEvents(discord, this);
         getServer().getPluginManager().registerEvents(new GuiListener(pluginConfig, guiManager), this);
         getServer().getPluginManager().registerEvents(new TrackingListener(trackingManager, itemKeys), this);
         platform.registerEvents(this);
@@ -85,6 +89,9 @@ public final class TrackedItemsPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (discord != null) {
+            discord.close();
+        }
         if (unregisterPlaceholders != null) {
             unregisterPlaceholders.run();
             unregisterPlaceholders = null;

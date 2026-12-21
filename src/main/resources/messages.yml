@@ -45,7 +45,7 @@ reset-done: "{prefix}&aRemoved &e{count} &atracked item(s). Their numbers stay r
 
 # /ti reload
 # {error} explains which file or setting needs attention.
-reloaded: "{prefix}&aReloaded config.yml, guis.yml and messages.yml."
+reloaded: "{prefix}&aReloaded TrackedItems settings."
 reload-failed: "{prefix}&c{error} &7Your previous settings are still active."
 
 # Shown when a player clicks an unavailable arrow. To hide those arrows,
