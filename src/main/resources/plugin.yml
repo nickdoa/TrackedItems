@@ -3,7 +3,7 @@ version: '${version}'
 main: com.trackeditems.TrackedItemsPlugin
 api-version: '1.21'
 folia-supported: true
-softdepend: [PlaceholderAPI]
+softdepend: [PlaceholderAPI, ExcellentCrates]
 authors: [nickdoa]
 description: A tracked item catalog system. Mark items as templates; once a player obtains one it is assigned a unique tracked number and listed in the catalog GUI.
 website: https://github.com/nickdoa/TrackedItems
@@ -15,6 +15,10 @@ commands:
     usage: |
       /ti                       - Open the tracked items catalog
       /ti mark                  - Mark the held item as a tracked template (admin)
+      /ti reward save <key>     - Save a copy of a held reward (admin)
+      /ti reward give <player> <key> - Deliver a saved reward (admin or console)
+      /ti reward list           - List saved rewards (admin)
+      /ti reward delete <key>   - Delete a saved reward (admin)
       /ti unmark                - Remove tracking and the held item's catalog record (admin)
       /ti remove <player> <id>  - Remove a tracked item, using - for unowned items (admin)
       /ti reset                 - Remove ALL tracked items (admin)

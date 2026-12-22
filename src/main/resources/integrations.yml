@@ -18,3 +18,17 @@ discord:
     transferred: ""
     dropped: ""
     death: "**{server}** · {player} dropped {item} (#{id}) on death."
+
+# --- Crate rewards -----------------------------------------------------------
+# Hold ONE unnumbered item and run /ti reward save comet. Saved copies live
+# in rewards.yml. Deleting a saved reward leaves existing player items alone.
+# MonthlyCrates and other console rewards can run this command without a slash
+#   ti reward give %player% comet
+# Replace %player% with your crate plugin's player placeholder if different.
+#
+# ExcellentCrates can also give an EXTRA item when a particular reward rolls.
+# Use one "crate-id:reward-id=stored-key" per line. Do not ALSO run the give
+# command for that same roll. Replace [] with the example list and /ti reload.
+#   excellentcrates: ["summer:grand_prize=comet"]
+crates:
+  excellentcrates: []

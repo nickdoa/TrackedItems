@@ -35,7 +35,7 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
     private static final String UNOWNED = "-";
 
     private static final List<String> ALL_SUBS =
-            List.of("mark", "unmark", "remove", "reset", "reload", "about");
+            List.of("mark", "unmark", "remove", "reset", "reload", "reward", "about");
 
     private final TrackedItemsPlugin plugin;
     private final PluginConfig config;
@@ -77,6 +77,13 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
             case "remove" -> doRemove(sender, args);
             case "reset" -> doReset(sender, args);
             case "reload" -> doReload(sender);
+            case "reward" -> {
+                if (sender.hasPermission(ADMIN_PERM)) {
+                    plugin.getRewards().command(sender, args);
+                } else {
+                    config.send(sender, "no-permission");
+                }
+            }
             case "about" -> config.sendAbout(sender);
             default -> config.send(sender, "unknown-command");
         }
@@ -247,6 +254,18 @@ public class TrackedItemsCommand implements CommandExecutor, TabCompleter {
         }
 
         String sub = args[0].toLowerCase(Locale.ROOT);
+        if (sub.equals("reward")) {
+            if (args.length == 2) {
+                return filter(List.of("save", "give", "list", "delete"), args[1]);
+            }
+            if (args.length == 3 && args[1].equalsIgnoreCase("give")) {
+                return null; // Bukkit completes online player names.
+            }
+            if ((args.length == 3 && args[1].equalsIgnoreCase("delete"))
+                    || (args.length == 4 && args[1].equalsIgnoreCase("give"))) {
+                return filter(plugin.getRewards().names(), args[args.length - 1]);
+            }
+        }
         if (sub.equals("reset") && args.length == 2) {
             return filter(List.of("confirm"), args[1]);
         }

@@ -135,6 +135,11 @@ public class TrackedItem {
      */
     @Nullable
     public ItemStack toSnapshotItem() {
+        return decodeSnapshot(snapshotBase64);
+    }
+
+    @Nullable
+    public static ItemStack decodeSnapshot(String snapshotBase64) {
         if (snapshotBase64 == null || snapshotBase64.isEmpty()) {
             return null;
         }

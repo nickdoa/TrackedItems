@@ -2,6 +2,7 @@ package com.trackeditems;
 
 import com.trackeditems.api.TrackedItemsApi;
 import com.trackeditems.integration.CatalogService;
+import com.trackeditems.integration.CrateRewards;
 import com.trackeditems.integration.DiscordAnnouncements;
 import com.trackeditems.integration.TrackedPlaceholders;
 import org.bukkit.plugin.ServicePriority;
@@ -33,6 +34,9 @@ public final class TrackedItemsPlugin extends JavaPlugin {
     private TrackingManager trackingManager;
     private Runnable unregisterPlaceholders;
     private DiscordAnnouncements discord;
+    private CrateRewards rewards;
+
+    public CrateRewards getRewards() { return rewards; }
 
     @Override
     public void onEnable() {
@@ -54,6 +58,8 @@ public final class TrackedItemsPlugin extends JavaPlugin {
         this.trackingManager = new TrackingManager(this, pluginConfig, dataManager, itemKeys);
         trackingManager.onChange(getServer().getPluginManager()::callEvent);
         var api = new CatalogService(dataManager, itemKeys, trackingManager);
+        rewards = new CrateRewards(this, api);
+        rewards.hookExcellentCrates();
         getServer().getServicesManager().register(TrackedItemsApi.class, api, this, ServicePriority.Normal);
         if (getServer().getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             unregisterPlaceholders = TrackedPlaceholders.install(this);

@@ -10,7 +10,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-public record Integrations(Discord discord) {
+public record Integrations(Discord discord, Map<String, String> crateRewards) {
+    static Map<String, String> mappings(YamlConfiguration yaml) throws InvalidConfigurationException {
+        Map<String, String> mappings = new java.util.HashMap<>();
+        for (String entry : yaml.getStringList("crates.excellentcrates")) {
+            String[] pair = entry.toLowerCase(Locale.ROOT).trim().split("=", -1);
+            if (pair.length != 2 || !pair[0].matches("[a-z0-9_.-]+:[a-z0-9_.-]+")
+                    || !pair[1].matches("[a-z0-9_-]{1,48}") || mappings.put(pair[0], pair[1]) != null) {
+                throw new InvalidConfigurationException("In integrations.yml, give each crates.excellentcrates "
+                        + "entry a unique crate:reward=key mapping.");
+            }
+        }
+        return Map.copyOf(mappings);
+    }
+
     public record Discord(URI webhook, String server, Map<Cause, String> messages) {
         @Override public String toString() { return "Discord[enabled=" + (webhook != null) + "]"; }
     }
@@ -30,6 +43,7 @@ public record Integrations(Discord discord) {
         for (Cause cause : Cause.values()) {
             messages.put(cause, yaml.getString("discord.messages." + cause.name().toLowerCase(Locale.ROOT), ""));
         }
-        return new Integrations(new Discord(webhook, yaml.getString("discord.server", ""), Map.copyOf(messages)));
+        return new Integrations(new Discord(webhook, yaml.getString("discord.server", ""), Map.copyOf(messages)),
+                mappings(yaml));
     }
 }

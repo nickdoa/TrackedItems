@@ -28,6 +28,19 @@ already-tracked: "{prefix}&eThis item already has a number (#{id})."
 unmarked: "{prefix}&aRemoved tracking from the item in your hand."
 not-tracked: "{prefix}&eThe item in your hand isn't marked or tracked."
 
+# Crate integrations. {key} is a saved reward. {player} is the recipient.
+reward-usage: "{prefix}&e/ti reward save <key>, give <player> <key>, list, or delete <key>"
+reward-key: "{prefix}&cUse 1-48 letters, digits, underscores or hyphens for a reward key."
+reward-item: "{prefix}&cHold one unnumbered item to save it as a reward."
+reward-saved: "{prefix}&aSaved {key}. Use /ti reward give <player> {key} to deliver it."
+reward-exists: "{prefix}&e{key} already exists. Delete it before saving a replacement."
+reward-missing: "{prefix}&cNo readable reward named {key}. Check /ti reward list."
+reward-deleted: "{prefix}&aDeleted saved reward {key}."
+reward-offline: "{prefix}&c{player} must be online to receive a reward."
+reward-delivered: "{prefix}&aGave {key} to {player}."
+reward-list: "{prefix}&eSaved rewards: {keys}"
+reward-error: "{prefix}&cCould not save rewards.yml. Check the server log."
+
 # /ti remove <player> <id>
 # {id} is the number. {player} is the name supplied to the command.
 # {name} is the original item name and is available after a successful removal.
@@ -64,6 +77,7 @@ about:
   - "&e/ti about &7Show this help."
   - "&6&lAdmin commands"
   - "&e/ti mark &7Mark the item in your hand as a template."
+  - "&e/ti reward &7Save a crate reward or give a copy to a player."
   - "&e/ti unmark &7Clear the template or tracking record."
   - "&e/ti remove <player> <id> &7Remove one record. Use - for an unowned item."
   - "&e/ti reset &7Review the number of records before clearing them."
