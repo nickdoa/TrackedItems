@@ -223,6 +223,28 @@ public class DataManager {
         return nextId++;
     }
 
+    synchronized int nextIdForImport() {
+        return nextId;
+    }
+
+    /** SQL backends refill their queue off the game thread. YAML can assign immediately. */
+    public int tryReserve() { return reserveNextId(); }
+
+    public void requestIds(UUID player, int count, Runnable ready) {}
+
+    /** A SQL backend only writes rows whose owner or display name actually changed. */
+    public void ownerChanged(TrackedItem item) {}
+
+    public void close() { save(); }
+
+    public synchronized TrackedItem removeChecked(int id, @Nullable TrackedItem.Ownership expected) {
+        TrackedItem item = get(id);
+        if (item == null || (expected != null && expected != item.getOwnership())) {
+            return null;
+        }
+        return remove(id);
+    }
+
     /** Adds (or replaces) a record in memory. Caller is responsible for save(). */
     public synchronized void put(TrackedItem record) {
         if (record.getId() <= 0) {

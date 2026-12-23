@@ -34,11 +34,17 @@ dependencies {
     testImplementation "org.spigotmc:spigot-api:1.21.11-R0.1-SNAPSHOT"
     testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
     testImplementation "org.mockito:mockito-core:5.14.2"
+    // Bukkit servers supply these drivers at runtime. Test the same JDBC paths locally.
+    testRuntimeOnly "org.xerial:sqlite-jdbc:3.49.1.0"
+    testRuntimeOnly "com.mysql:mysql-connector-j:9.2.0"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
 }
 
 test {
     useJUnitPlatform()
+    if (System.getenv("TI_TEST_MYSQL_PORT")) {
+        outputs.upToDateWhen { false }
+    }
 }
 
 tasks.jar {

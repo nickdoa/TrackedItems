@@ -34,7 +34,7 @@ class DiscordAnnouncementsTest {
         var config = mock(PluginConfig.class);
         var target = new Integrations.Discord(URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
                 "Survival", Map.of(TrackedItemEvent.Cause.ASSIGNED, "{server} {item} #{id} {player}"));
-        when(config.integrations()).thenReturn(new Integrations(target, Map.of()));
+        when(config.integrations()).thenReturn(new Integrations(target, Map.of(), null));
         try (var sender = new DiscordAnnouncements(config, Logger.getAnonymousLogger())) {
             var item = new TrackedItemsApi.Item(5, "§6\"Sword\" @everyone {player}\n", UUID.randomUUID(),
                     "Alex", 0, null, null, 0);

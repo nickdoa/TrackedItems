@@ -32,3 +32,31 @@ discord:
 #   excellentcrates: ["summer:grand_prize=comet"]
 crates:
   excellentcrates: []
+
+# --- Storage and networks ----------------------------------------------------
+# Stop the server and back up plugins/TrackedItems before switching storage.
+# Storage changes require a restart. /ti reload will keep the active backend.
+#   yaml    Existing data.yml, single server. Default.
+#   sqlite  Local catalog.db file, single server. Keep it on local disk.
+#   mysql   Use the same database and prefix on every server sharing a catalog.
+#
+# To move an existing YAML catalog to a NEW database, set import-yaml: true
+# on one server and start it first. Check /ti before joining other servers.
+# The import preserves retired numbers and leaves data.yml unchanged. Imports
+# run only on first initialization. Switching back to YAML reopens the old file.
+storage:
+  type: "yaml"
+  import-yaml: false
+  # How often to check for other servers' changes. Local writes run sooner.
+  sync-seconds: 3
+  mysql:
+    host: "localhost"
+    port: 3306
+    database: "minecraft"
+    prefix: "trackeditems_"
+    username: "trackeditems"
+    # Prefer the TRACKEDITEMS_MYSQL_PASSWORD environment variable.
+    password: ""
+    # VERIFY_IDENTITY checks the certificate and hostname. Use REQUIRED only
+    # on trusted networks where certificate verification is unavailable.
+    ssl-mode: "VERIFY_IDENTITY"

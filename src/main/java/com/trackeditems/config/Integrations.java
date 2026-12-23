@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
-public record Integrations(Discord discord, Map<String, String> crateRewards) {
+public record Integrations(Discord discord, Map<String, String> crateRewards, StorageSettings storage) {
     static Map<String, String> mappings(YamlConfiguration yaml) throws InvalidConfigurationException {
         Map<String, String> mappings = new java.util.HashMap<>();
         for (String entry : yaml.getStringList("crates.excellentcrates")) {
@@ -44,6 +44,6 @@ public record Integrations(Discord discord, Map<String, String> crateRewards) {
             messages.put(cause, yaml.getString("discord.messages." + cause.name().toLowerCase(Locale.ROOT), ""));
         }
         return new Integrations(new Discord(webhook, yaml.getString("discord.server", ""), Map.copyOf(messages)),
-                mappings(yaml));
+                mappings(yaml), StorageSettings.read(yaml));
     }
 }

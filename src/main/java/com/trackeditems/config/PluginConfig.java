@@ -134,6 +134,9 @@ public class PluginConfig {
                             "&6&l[Tracked Items] &e{player} &7has died and dropped {item}") : null,
                     Map.copyOf(messages), about, Set.copyOf(worlds), Set.copyOf(modes), Map.copyOf(sounds),
                     Integrations.read(files.integrations()));
+            if (settings != null && !settings.integrations().storage().equals(next.integrations().storage())) {
+                return "Storage changes in integrations.yml require a server restart.";
+            }
             files.save();
             settings = next;
             return null;
